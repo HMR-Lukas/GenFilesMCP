@@ -149,7 +149,7 @@ The review feature allows the agent to analyze uploaded documents and add struct
 **Workflow:**
 1. User uploads `History_of_Neural_Nets_Summary.docx` to the chat
 2. User requests a review with comments for corrections, grammar suggestions, and idea enhancements
-3. Agent calls the `chat_context` custom tool to retrieve file ID and name
+3. Agent calls the GenFiles MCP tool `chat_context` to retrieve the file ID and name
 4. Agent uses the `list_docx_elements` tool to analyze the document structure
 5. Agent calls the `review_docx` tool to add comments to specific elements
 

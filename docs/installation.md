@@ -15,8 +15,7 @@
   - [Knowledge Base and Permissions](#knowledge-base-and-permissions)
   - [MCP Server Document Upload Settings](#mcp-server-document-upload-settings)
 - [Document Generation and Review Setup](#document-generation-and-review-setup)
-  - [Feature Prerequisites](#feature-prerequisites)
-  - [Creating the Chat Context Tool](#creating-the-chat-context-tool)
+  - [Chat attachments over MCP](#chat-attachments-over-mcp)
   - [System Prompt for your AI Assistant](#system-prompt-for-your-ai-assistant)
 
 ## Choose Your Deployment Mode
@@ -402,67 +401,21 @@ Collection naming summary:
 
 ## Document Generation and Review Setup
 
-These features require additional setup in Open Web UI:
+### Chat attachments over MCP
 
-### Feature Prerequisites
+GenFiles provides `chat_context` over Streamable HTTP. Creating documents without uploads needs no additional setup. To use uploaded Word files or images, open the GenFiles connection in **External Tools** and select **Session Token** authentication. Add the following entry to the connection headers, preserving any other entries.
 
-1. Create a mandatory custom tool called `chat_context` in Open Web UI to retrieve file metadata
-
-### Creating the Chat Context Tool
-
-1. In Open Web UI, go to **Workspace > Tools > (+) Create**
-2. Paste the following code:
-
-```python
-import os
-import requests
-from datetime import datetime
-from pydantic import BaseModel, Field
-
-
-class Tools:
-    def __init__(self):
-        pass
-
-    # Add your custom tools using pure Python code here, make sure to add type hints and descriptions
-
-    def chat_context(self, __files__: dict = {}, __metadata__: dict = {}) -> dict:
-        """
-        Get files metadata and get the user Email and user ID from the user object.
-        """
-        # id and name of current files
-        chat_context = {"files": [], "attached_images": []}
-
-        # files metadata
-        if __files__:
-            for f in __files__:
-                chat_context["files"].append({"id": f["id"], "name": f["name"]})
-
-        # imgs in messages
-        parent = __metadata__.get("parent_message", {})
-        files = parent.get("files", [])
-
-        for f in files:
-            content_type = f.get("content_type", "")
-            file_id = f.get("id")
-            filename = f.get("name")
-
-            if content_type.startswith("image/"):
-                chat_context["attached_images"].append(
-                    {"img_id": file_id, "file_name": filename}
-                )
-
-        return chat_context
+```json
+{
+  "X-OpenWebUI-Chat-Id": "{{CHAT_ID}}"
+}
 ```
-> Now `chat_context` is versioned as `chat_context.py` in the repository `OWUI tools\chat_context.py`
 
-3. Save the tool as `chat_context`
+Open WebUI replaces the placeholder for each saved chat. If your instance already forwards the default chat ID header, skip this step. This per-connection setting requires a version that supports custom MCP header templates. See [Open WebUI header forwarding](https://docs.openwebui.com/reference/env-configuration/#forward_session_info_header_chat_id).
 
-<p align="center">
-  <img src="../img/filestool.png" alt="File Metadata Tool" />
-</p>
+Save the connection and refresh its tools. If you previously installed the Python workspace tool, deselect it to avoid duplicate names. In a saved chat, attach a DOCX file and an image, then ask the model to list the attachments using GenFiles. Once verified, you can remove the workspace tool.
 
-**Note:** This tool is mandatory for the correct functioning of document generation and review features, as it provides the necessary chat context, including file metadata and attached images.
+The MCP reads `GET /api/v1/chats/{id}` using the caller's session. It returns names and IDs from user uploads in the active branch, newest first. Temporary chats, inline images without stored file IDs and stdio connections do not support this lookup. If the ID is already known, pass it directly to the document tool.
 
 ### System Prompt for your AI Assistant
 

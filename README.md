@@ -14,7 +14,7 @@ GenFiles is an MCP Server that generates PowerPoint, Excel, Word, or Markdown fi
     - **MCP HTTP Streamable**: Direct HTTP service.
     - **MCP Stdio via MCPO**: Integrated with MCPO.
   - Get the suggested system prompt for your AI Assistant
-  - Get the built-in tool `Chat Context Tool` for retrieving docx files and images uploaded in the chat for use in generation or review.
+  - [Access chat attachments through MCP](docs/installation.md#chat-attachments-over-mcp) without installing Python code in Open WebUI.
   - Step-by-step setup instructions.
 - [Usage Examples](docs/usage.md) 📄
   - See how to generate DOCX, XLSX, PPTX files.
