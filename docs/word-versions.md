@@ -42,12 +42,13 @@ Use one `table_edit` instead of `edits` in the body. After each operation use th
 | Insert a column | `{"action":"insert_column","table":0,"column":1,"values":["Size","Small","Large"]}` |
 | Delete a column | `{"action":"delete_column","table":0,"column":1}` |
 | Merge adjacent cells in one row | `{"action":"merge_cells","table":0,"row":1,"column":0,"end_column":1}` |
-| Split a horizontal merge | `{"action":"split_cell","table":0,"row":1,"column":0}` |
+| Merge vertically | `{"action":"merge_cells","table":0,"row":1,"column":0,"end_row":2}` |
+| Split a simple horizontal or vertical merge | `{"action":"split_cell","table":0,"row":1,"column":0}` |
 | Keep rows together across pages | `{"action":"repair_page_breaks","table":0}` |
 
 Insertion happens before the specified position. Use the current row or column count to append. Values must include every new cell in order. Omitting values creates empty cells. Column operations redistribute widths proportionally within the existing table width. Splitting retains the merged text in the first cell and leaves the other cells empty.
 
-Use regular top-level tables. Vertical merges, skipped cells, protected objects in removed cells and some irregular grids are unsupported. Split merged cells before changing columns. The final row or column cannot be deleted. Column resizing may appear as formatting changes in the report.
+Use regular top-level tables. Use the top cell to split a vertical merge. Skipped cells, protected objects in removed cells and some irregular grids are unsupported. Split vertical merges before changing the grid and horizontal merges before changing columns. The final row or column cannot be deleted. Column resizing may appear as formatting changes in the report.
 
 The optional page-break repair sets the Word row property that keeps cells together. The server renders the revised document and checks its contents before releasing it. Missing values, ambiguous rows in the selected table or layout warnings block publication. Possible font substitutions are reported separately. An oversized row may still require manual adjustment. No price or wording is inferred from PDF output.
 

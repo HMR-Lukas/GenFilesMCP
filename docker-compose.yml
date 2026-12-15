@@ -13,6 +13,8 @@ services:
       - no-new-privileges:true
     mem_limit: 1536m
     cpus: 2.0
+    # Reap orphaned LibreOffice helpers after repeated PDF conversions.
+    init: true
     pids_limit: 192
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m,mode=1777

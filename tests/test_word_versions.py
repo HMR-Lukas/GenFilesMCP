@@ -138,6 +138,13 @@ class TableEditTests(unittest.TestCase):
         self.assertEqual([c.text for r in Document(reverted).tables[0].rows for c in r.cells],
                          ["Drink", "Price", "Tea", "3,90", "Coffee", "4,20"])
 
+    def test_vertical_merge_split(self):
+        merged = self.apply(sample(), "merge_cells", row=1, column=0, end_row=2)
+        self.assertEqual(Document(merged).tables[0].cell(1, 0).text, "Tea\nCoffee")
+        split = self.apply(merged, "split_cell", row=1, column=0)
+        self.assertEqual(Document(split).tables[0].cell(2, 0).text, "")
+        self.assertEqual(Document(split).tables[0].cell(1, 0).text, "Tea\nCoffee")
+
     def test_horizontal_merge_split(self):
         merged = self.apply(sample(), "merge_cells", row=1, column=0, end_column=1)
         self.assertEqual(Document(merged).tables[0].cell(1, 0).text, "Tea\n3,90")

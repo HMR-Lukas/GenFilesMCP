@@ -11,6 +11,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
+from utils.word_table import apply_cell_layout
+from utils.word_revisions import Revisions
 from utils.table_edit import apply_table_edit
 from utils.word_review import resolve_target
 from utils.word_layout import apply_format, set_cell_fill
@@ -84,8 +86,11 @@ def _insert(anchor, text, after):
     return paragraph
 
 
-def edit_document(source, edits, table_edit=None):
+def edit_document(source, edits, table_edit=None, revision_author=None):
     doc = Document(source)
+    tracking = Revisions(doc, revision_author) if revision_author else None
+    if tracking and (table_edit or any(edit.action == "format" for edit in edits)):
+        raise ValueError("Tracking supports only text replacements and insertions.")
     paragraphs, tables = doc.paragraphs, doc.tables
     if table_edit:
         apply_table_edit(tables, table_edit)
@@ -93,7 +98,9 @@ def edit_document(source, edits, table_edit=None):
     for position, edit in enumerate(edits):
         try:
             if edit.action == "append":
-                doc.add_paragraph(edit.text)
+                inserted = doc.add_paragraph(edit.text)
+                if tracking:
+                    tracking.insertions.append(inserted)
                 continue
             address = (edit.index, None if edit.cell is None else
                        (edit.cell.table, edit.cell.row, edit.cell.column))
@@ -101,6 +108,8 @@ def edit_document(source, edits, table_edit=None):
                 targets[address] = resolve_target(paragraphs, tables, edit)
             target = targets[address]
             if edit.action == "format":
+                if edit.cell_layout:
+                    apply_cell_layout(target[0]._parent, edit.cell_layout)
                 if edit.fill:
                     set_cell_fill(target[0]._parent, edit.fill)
                 if edit.format:
@@ -116,21 +125,31 @@ def edit_document(source, edits, table_edit=None):
                     target = matches
                 if len(target) != 1:
                     raise ValueError("This cell has multiple paragraphs. Supply a unique find value.")
+                if tracking:
+                    tracking.capture(target[0])
                 _replace(target[0], edit.find, edit.text)
             elif edit.action == "insert_before":
-                _insert(target[0], edit.text, False)
+                inserted = _insert(target[0], edit.text, False)
+                if tracking:
+                    tracking.insertions.append(inserted)
             else:
                 key = target[-1]._p
                 after[key] = _insert(after.get(key, target[-1]), edit.text, True)
+                if tracking:
+                    tracking.insertions.append(after[key])
         except ValueError as exc:
             raise ValueError(f"edits[{position}]: {exc}") from exc
 
+    if tracking:
+        tracking.finish(doc)
     # Copy untouched package members byte-for-byte, including styles and media.
     result = BytesIO()
     main = str(doc.part.partname).lstrip("/")
     with ZipFile(source) as original, ZipFile(result, "w") as output:
         for entry in original.infolist():
             data = serialize_part_xml(doc.element) if entry.filename == main else original.read(entry)
+            if tracking and entry.filename == "word/settings.xml":
+                data = serialize_part_xml(doc.settings.element)
             output.writestr(entry, data)
     result.seek(0)
     return result

@@ -33,7 +33,26 @@ class TextFormat(BaseModel, extra="forbid"):
     keep_with_next: bool | None = None
 
 
-class CellFormat(BaseModel, extra="forbid"):
+class Border(BaseModel, extra="forbid"):
+    style: Literal["single", "double", "dashed", "dotted", "none"] = "single"
+    color: Color = "555555"
+    width_pt: float = Field(0.75, ge=0.25, le=12)
+
+
+class CellBorders(BaseModel, extra="forbid"):
+    top: Border | None = None
+    left: Border | None = None
+    bottom: Border | None = None
+    right: Border | None = None
+
+
+class CellLayout(BaseModel, extra="forbid"):
+    padding_cm: Margins | Distance | None = None
+    borders: CellBorders | None = None
+    vertical_alignment: Literal["top", "center", "bottom"] | None = None
+
+
+class CellFormat(CellLayout):
     row: int = Field(ge=0, description="Zero-based row, header is 0.")
     column: int = Field(ge=0, description="Zero-based visible column.")
     fill: Color | None = None
@@ -42,10 +61,25 @@ class CellFormat(BaseModel, extra="forbid"):
     alignment: Align | None = None
 
 
+class PageSection(BaseModel, extra="forbid"):
+    orientation: Literal["portrait", "landscape"] | None = None
+    paper_size: Literal["A3", "A4", "A5", "Letter", "Legal"] | None = None
+    margins_cm: Margins | Distance | None = None
+    columns: Literal[1, 2] | None = None
+
+
+class Watermark(BaseModel, extra="forbid"):
+    text: str = Field(min_length=1, max_length=60, pattern=r"\S")
+    color: Color = "DADFE3"
+    diagonal: bool = True
+    include_cover: bool = True
+
+
 class WordLayout(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     preset: Literal["classic", "modern", "editorial", "minimal"] = "classic"
+    watermark: Watermark | None = None
     template_name: FontName | None = Field(None, description="Exact .docx or .json name from list_design_assets. Omit template_file_id.")
     template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$",
                                          description="Use a trusted uploaded DOCX as a design reference.")

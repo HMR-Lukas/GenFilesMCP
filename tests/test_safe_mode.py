@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from docx import Document
 from fastmcp import Client
 from openpyxl import load_workbook
 from pptx import Presentation
@@ -63,6 +64,26 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
                 {"body": {"file_name": "A", "content": "text"}}, raise_on_error=False)
             self.assertTrue(result.is_error)
             self.upload.assert_not_called()
+
+    async def test_word_template_workflow(self):
+        src = await self.render("word_structured", layout={"watermark": {"text": "DRAFT"}},
+            document_elements=[{"paragraph": {"text": "Hello {{name}}"}},
+                               {"section_break": {"orientation": "landscape"}},
+                               {"table": {"table_headers": ["Product"], "table_rows": [["{{pos.item}}"]]}}])
+        with patch("tools.docx_tool.download_file", return_value=src):
+            body = {"template_file_id": "upload"}
+            info = await self.client.call_tool("fill_word_template", {"body": {**body, "inspect_only": True}})
+            self.assertEqual(info.structured_content["fields"], ["name", "pos.item"])
+            self.upload.assert_not_called()
+            body.update(values={"name": "Anne"}, records={"pos": [{"item": "Coffee"}, {"item": "Tea"}]},
+                        expected_version=info.structured_content["source_version"])
+            await self.client.call_tool("fill_word_template", {"body": body})
+            self.upload.assert_called_once()
+            result = Document(self.upload.call_args.kwargs["file_data"])
+            self.assertEqual(result.paragraphs[0].text, "Hello Anne")
+            self.assertEqual(result.tables[0].cell(2, 0).text, "Tea")
+            self.assertGreater(result.sections[-1].page_width, result.sections[-1].page_height)
+            self.assertIn("DRAFT", result.sections[0].header._element.xml)
 
     async def test_real_documents(self):
         md = await self.render("markdown", content="# Café\n")

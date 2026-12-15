@@ -112,6 +112,24 @@ class DocxBodyElements(OfficeOutput, extra='forbid'):
             expanded.extend({field: item[field]} for field in fields)
         return expanded
 
+class FillTemplateRequest(OfficeOutput, extra="forbid"):
+    template_name: str | None = Field(None, max_length=100, description="Exact saved DOCX name.")
+    template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$")
+    file_name: FileName = "Filled"
+    inspect_only: bool = Field(False, description="List placeholders without publishing.")
+    expected_version: str | None = Field(None, pattern="^[a-f0-9]{64}$")
+    values: dict[str, str] = Field(default_factory=dict, description="Literal field text by exact name, e.g. kunde.name.")
+    records: dict[str, list[dict[str, str]]] = Field(default_factory=dict, description="Rows keyed by group name, e.g. positionen.")
+
+    @model_validator(mode="after")
+    def check_reference(self):
+        if bool(self.template_name) == bool(self.template_file_id):
+            raise ValueError("Provide one saved DOCX template_name or template_file_id.")
+        if self.template_name and not self.template_name.lower().endswith(".docx"):
+            raise ValueError("Placeholders require a DOCX template.")
+        return self
+
+
 class TableEdit(BaseModel, extra="forbid"):
     action: Literal["insert_row", "delete_row", "insert_column", "delete_column",
                     "merge_cells", "split_cell", "repair_page_breaks"]
@@ -119,6 +137,7 @@ class TableEdit(BaseModel, extra="forbid"):
     row: int | None = Field(None, ge=0, description="Zero-based row, header is 0. Insert before this position or at row count to append.")
     column: int | None = Field(None, ge=0, description="Zero-based column. Insert before this position or at column count to append.")
     end_column: int | None = Field(None, ge=0, description="Last column for a horizontal merge, inclusive.")
+    end_row: int | None = Field(None, ge=0, description="Last row for a vertical merge, inclusive.")
     values: list[str] | None = Field(None, max_length=20000, description="One text per new cell. Include the header for a new column. Omit for empty cells.")
 
     @model_validator(mode="after")
@@ -127,13 +146,17 @@ class TableEdit(BaseModel, extra="forbid"):
                     "insert_column": {"column"}, "delete_column": {"column"},
                     "merge_cells": {"row", "column", "end_column"},
                     "split_cell": {"row", "column"}, "repair_page_breaks": set()}[self.action]
-        provided = {k for k in ("row", "column", "end_column") if getattr(self, k) is not None}
+        if self.action == "merge_cells" and self.end_row is not None:
+            required = {"row", "column", "end_row"}
+        provided = {k for k in ("row", "column", "end_column", "end_row") if getattr(self, k) is not None}
         if provided != required or (self.values is not None and not self.action.startswith("insert_")):
             raise ValueError(f"{self.action} needs table and coordinates {sorted(required)}. Only insertions accept values.")
         return self
 
 
 class EditDocxRequest(OfficeOutput, extra="forbid"):
+    track_changes: bool = Field(False, description="Create native Word revisions for text edits and paragraph insertions.")
+    revision_author: str = Field("GenFiles", min_length=1, max_length=80)
     preview_only: bool = Field(False, description="Show a verified before/after diff without publishing the edited document.")
     expected_version: str | None = Field(None, pattern="^[a-f0-9]{64}$", description="Copy source_version from list_docx_elements to reject stale input.")
     preview_id: str | None = Field(None, pattern="^[a-f0-9]{64}$", description="Apply only the exact file and operations from a prior preview.")
@@ -144,6 +167,8 @@ class EditDocxRequest(OfficeOutput, extra="forbid"):
 
     @model_validator(mode="after")
     def check_operations(self):
+        if self.track_changes and (self.table_edit or any(e.action == "format" for e in self.edits)):
+            raise ValueError("Track Changes supports plain text edits and paragraph insertions only.")
         if bool(self.edits) == bool(self.table_edit):
             raise ValueError("Provide either edits or one table_edit.")
         return self

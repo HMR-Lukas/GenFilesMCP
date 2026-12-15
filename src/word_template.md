@@ -37,3 +37,7 @@ Style a header, paragraph or list inside its own `format` object, e.g. `{"paragr
 
 The final goal of this tool is to create a well-structured Word document, prioritizing the selection of the best logical order for the document and the correct element types so that the user can obtain a professionally formatted document that is easy to read and ready to be shared or published.
 - Set quality_check=true only if the user requests verification or a preview. Include the preview, page count, table findings, possible font substitutions and unchecked items in the response.
+
+- For a text watermark set layout.watermark to {"text":"DRAFT","include_cover":false}.
+- Insert {"section_break":{"orientation":"landscape","columns":1}} between content blocks to start a new page. Switch back with another section_break. Unspecified settings carry forward.
+- For tables set cell_padding_cm, cell_formats with vertical_alignment, padding_cm and borders per side, and merge_cells with zero-based row, column and inclusive end_row or end_column. Format merged cells at the top left. Keep repeated headers separate from data rows.

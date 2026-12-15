@@ -69,9 +69,23 @@ def apply_table_edit(tables, op):
                 props.remove(old)
             props.insert_element_before(OxmlElement("w:cantSplit"), "w:trHeight", "w:tblHeader", "w:jc")
         return
-    if table._tbl.xpath("./w:tr/w:tc/w:tcPr/w:vMerge | ./w:tr/w:trPr/w:gridBefore | "
+    if op.action == "split_cell" and op.row < n and op.column < len(rows[op.row].tc_lst):
+        cell = rows[op.row].tc_lst[op.column]
+        if cell.vMerge is not None:
+            if cell.vMerge != "restart" or cell.grid_span != 1 or any(len(row.tc_lst) != m for row in rows):
+                raise ValueError("Choose the top cell of a simple vertical merge.")
+            cell.vMerge = None
+            for row in rows[op.row+1:]:
+                following = row.tc_lst[op.column]
+                if following.vMerge != "continue":
+                    break
+                following.vMerge = None
+            return
+    if table._tbl.xpath("./w:tr/w:trPr/w:gridBefore | "
                         "./w:tr/w:trPr/w:gridAfter | .//w:hMerge | ./w:sdt | ./w:tr/w:sdt"):
         raise ValueError("Structural edits require a regular grid without vertical merges or skipped cells.")
+    if table._tbl.xpath("./w:tr/w:tc/w:tcPr/w:vMerge") and op.action != "merge_cells":
+        raise ValueError("Split existing vertical merges before changing the grid.")
     if any(sum(c.grid_span for c in row.tc_lst) != m for row in rows):
         raise ValueError("Inconsistent table grid.")
     r, c = op.row, op.column
@@ -83,9 +97,18 @@ def apply_table_edit(tables, op):
             raise ValueError("Visible column out of range.")
         cell = cells[c]
         if op.action == "merge_cells":
-            if not c < op.end_column < len(cells):
+            if op.end_row is not None:
+                if not r < op.end_row < n or any(len(row.tc_lst) != m for row in rows):
+                    raise ValueError("Vertical merging requires a regular grid and a later end_row.")
+                targets = [row.tc_lst[c] for row in rows[r:op.end_row+1]]
+                if any(row.xpath("./w:trPr/w:tblHeader") for row in rows[r:op.end_row+1]):
+                    raise ValueError("Do not merge across a repeated header.")
+            elif not c < op.end_column < len(cells):
                 raise ValueError("Merge at least two adjacent cells in the same row.")
-            targets = cells[c:op.end_column + 1]
+            else:
+                targets = cells[c:op.end_column + 1]
+            if any(t.vMerge is not None for t in targets):
+                raise ValueError("Overlapping merge. Split the existing range first.")
             _check_removal(targets)
             _Cell(cell, table).merge(_Cell(targets[-1], table))
         else:

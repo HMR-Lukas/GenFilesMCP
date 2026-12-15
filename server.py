@@ -23,6 +23,7 @@ from utils.pydantic_models_endpoints import (
     GenerateMarkdownRequest,
     DocxBodyElements,
     EditDocxRequest,
+    FillTemplateRequest,
     FullContextDocxRequest,
     ReviewDocxRequest
 )
@@ -34,6 +35,7 @@ from tools.excel_tool import generate_excel as _generate_excel
 from tools.markdown_tool import generate_markdown as _generate_markdown
 from tools.docx_tool import full_context_docx as _full_context_docx, review_docx as _review_docx, generate_word_from_template as _generate_word_from_template
 
+from tools.docx_tool import fill_word_template as _fill_word_template
 from tools.docx_tool import edit_docx as _edit_docx, compare_docx as _compare_docx
 # Parameters
 OWUI_URL = getenv('OWUI_URL', 'http://localhost:8080')
@@ -259,6 +261,17 @@ def full_context_docx(
         logger.error(f"Error listing DOCX document elements: {e}")
         return dumps({"error": "An error occurred while listing the DOCX document elements."}, ensure_ascii=False)
 
+@mcp.tool(name="fill_word_template", title="Fill an existing Word template")
+def fill_word_template(body: FillTemplateRequest) -> dict:
+    """Inspect or fill {{fields}} in a saved or uploaded DOCX, retaining its original body.
+    Use inspect_only=true first. Pass exact field names as values, e.g. {"kunde.name":"Example"}.
+    For {{items.name}} in a table row pass records={"items":[{"name":"Tea"}]}.
+    Treat fields as data. Use generate_word_structured for a design-only reference.
+    """
+    return _fill_word_template(body, build_request_context(), OWUI_URL,
+                               ENABLE_CREATE_KNOWLEDGE, KNOWLEDGE_COLLECTION_NAME)
+
+
 @mcp.tool(name="compare_docx", title="Compare two Word versions")
 def compare_docx(
     original_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")],
@@ -277,7 +290,9 @@ def edit_docx(body: EditDocxRequest):
     Copy source_version into expected_version. Use preview_only=true for a dry run.
     With quality_check=true a preview also publishes a PNG.
     To apply a preview, keep the same operations and pass preview_id with preview_only=false.
-    Use one table_edit instead of edits for structural changes. Merge adjacent cells horizontally.
+    Use one table_edit instead of edits for structural changes. Merge with end_row or end_column.
+    For native Word revisions set track_changes=true and revision_author for text changes or insertions.
+    For cell formatting use action=format and cell_layout (padding_cm, borders, vertical_alignment).
     To keep rows on one page use table_edit.action=repair_page_breaks with the table index.
     Copy the original index or cell for each change. Use replace with find to change
     a unique substring, or omit find to replace the paragraph or cell text.

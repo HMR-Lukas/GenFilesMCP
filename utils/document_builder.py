@@ -1,4 +1,5 @@
 from copy import deepcopy
+from utils.word_sections import start_section, add_watermark
 from utils.word_table import add_word_table
 from docx import Document
 from docx.shared import Cm
@@ -184,7 +185,11 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
 
     for index, item in enumerate(items):
         kind = item.get("type")
-        if kind == "ParagraphHeader" or ("text" in item and "level" in item):
+        if kind == "SectionBreak":
+            if index == 0 or index == len(items)-1 or items[index-1].get("type") == "SectionBreak":
+                raise ValueError("Place a section break between two content elements.")
+            columns = start_section(doc, item, columns)
+        elif kind == "ParagraphHeader" or ("text" in item and "level" in item):
             heading = doc.add_heading(item["text"], level=item.get("level", 2))
             if not reference and not layout.heading_alignment:
                 heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -208,6 +213,8 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
             if item.get("caption"):
                 caption = doc.add_paragraph(item["caption"], style="Caption")
                 caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    if layout.watermark:
+        add_watermark(doc, layout.watermark, separate)
     doc.save(buffer)
     buffer.seek(0)
     return buffer

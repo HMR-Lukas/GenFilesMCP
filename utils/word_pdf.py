@@ -6,6 +6,7 @@ from zipfile import ZipFile
 from docx.opc.oxml import serialize_part_xml
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsmap, qn
+from utils.word_revisions import proposed_view
 
 
 def _fix_light_list(root, archive):
@@ -57,10 +58,11 @@ def prepare_word_pdf(source: BytesIO) -> BytesIO:
     with ZipFile(source) as archive:
         xml = archive.read("word/document.xml")
         light_list = b"LightList-Accent1" in xml and "word/styles.xml" in archive.namelist()
-        if not light_list and b"PAGEREF _GenFiles" not in xml:
+        if not light_list and not any(tag in xml for tag in (b"PAGEREF _GenFiles", b"<w:ins ", b"<w:del ")):
             return source
         root = parse_xml(xml)
-        changed = _resolve_toc(root)
+        changed = proposed_view(root)
+        changed = _resolve_toc(root) or changed
         if light_list:
             changed = _fix_light_list(root, archive) or changed
         if not changed:

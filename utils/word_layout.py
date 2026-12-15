@@ -188,7 +188,7 @@ def configure_page(section, layout, columns):
                 setattr(section, side + "_margin", Cm(value))
     if text_width(section, columns) < 1 or height - section.top_margin.cm - section.bottom_margin.cm < 1:
         raise ValueError("Page margins leave less than 1 cm of text space. Reduce margins or change paper size.")
-    if layout.header or layout.footer or layout.page_numbers:
+    if any(getattr(layout, k, None) for k in ('header', 'footer', 'page_numbers')):
         section.header_distance = min(section.header_distance, section.top_margin // 2)
         section.footer_distance = min(section.footer_distance, section.bottom_margin // 2)
 

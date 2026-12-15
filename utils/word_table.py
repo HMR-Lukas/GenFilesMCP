@@ -9,6 +9,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, Twips
 
 from utils.pydantic_models_arguments import Table
+from utils.word_design import Margins
 from utils.word_layout import format_font, rgb, set_cell_fill, text_width
 
 
@@ -21,6 +22,42 @@ def _borders(table, color):
         edge.set(qn("w:color"), str(rgb(color)))
         borders.append(edge)
     table._tbl.tblPr.insert_element_before(borders, "w:tblLayout", "w:tblLook")
+
+
+def _property(parent, name, before=()):
+    prop = parent.find(qn(name))
+    if prop is None:
+        prop = OxmlElement(name)
+        if before:
+            parent.insert_element_before(prop, *before)
+        else:
+            parent.append(prop)
+    return prop
+
+
+def apply_cell_layout(cell, options, padding=None):
+    if options and options.vertical_alignment:
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT[options.vertical_alignment.upper()]
+    if options and options.padding_cm is not None:
+        padding = options.padding_cm
+    if padding is not None:
+        margin = _property(cell._tc.get_or_add_tcPr(), "w:tcMar", ("w:textDirection", "w:vAlign"))
+        for side in ("top", "left", "bottom", "right"):
+            distance = getattr(padding, side) if isinstance(padding, Margins) else padding
+            if distance is not None:
+                edge = _property(margin, "w:" + side)
+                edge.set(qn("w:w"), str(Cm(distance).twips))
+                edge.set(qn("w:type"), "dxa")
+    if options and options.borders:
+        borders = _property(cell._tc.get_or_add_tcPr(), "w:tcBorders", ("w:shd", "w:tcMar", "w:vAlign"))
+        for side in ("top", "left", "bottom", "right"):
+            border = getattr(options.borders, side)
+            if border:
+                edge = _property(borders, "w:" + side)
+                edge.attrib.clear()
+                edge.set(qn("w:val"), "nil" if border.style == "none" else border.style)
+                edge.set(qn("w:sz"), str(round(border.width_pt * 8)))
+                edge.set(qn("w:color"), str(rgb(border.color)))
 
 
 def _contrast(fill):
@@ -75,6 +112,7 @@ def add_word_table(doc, item, font, columns_body, layout, reference_style=None):
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 paragraph.paragraph_format.space_before = Pt(4)
                 paragraph.paragraph_format.space_after = Pt(4)
+            apply_cell_layout(cell, custom, spec.cell_padding_cm)
             if custom and custom.alignment:
                 paragraph.alignment = WD_ALIGN_PARAGRAPH[custom.alignment.upper()]
             elif spec.column_alignments:
@@ -95,6 +133,11 @@ def add_word_table(doc, item, font, columns_body, layout, reference_style=None):
 
     if widths or spec.cell_widths_cm:
         _set_grid(table, widths, spec.cell_widths_cm)
+    if spec.merge_cells:
+        cells = [row.cells for row in table.rows]
+        for region in spec.merge_cells:
+            last = cells[region.end_row if region.end_row is not None else region.row]
+            cells[region.row][region.column].merge(last[region.end_column if region.end_column is not None else region.column])
 
 
 def _set_grid(table, widths, overrides):

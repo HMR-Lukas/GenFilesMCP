@@ -1,7 +1,7 @@
 from typing import Annotated, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from utils.logger import get_logger
-from utils.word_design import CellFormat, Color, Size, TextFormat
+from utils.word_design import CellFormat, Color, Size, TextFormat, CellLayout, PageSection, Margins, Distance
 
 logger = get_logger(__name__)
 
@@ -27,6 +27,7 @@ class WordEdit(BaseModel):
     find: str | None = Field(None, min_length=1, description="Exact, unique substring for replace. Omit to replace the entire paragraph or single-paragraph cell.")
     text: str | None = Field(None, description="Required except for format. An empty string clears matched text.")
     format: TextFormat | None = Field(None, description="Styling for action=format. Applies to the entire target.")
+    cell_layout: CellLayout | None = None
     fill: Color | None = Field(None, description="Background color for action=format on a cell.")
 
     @model_validator(mode="after")
@@ -40,12 +41,12 @@ class WordEdit(BaseModel):
         if self.action == "format":
             if self.text is not None or self.find is not None:
                 raise ValueError("Use separate replace and format actions to modify both text and style.")
-            if self.fill and not self.cell:
-                raise ValueError("Only a cell can have a fill color.")
-            if not self.fill and not (self.format and self.format.model_dump(exclude_none=True)):
+            if (self.fill or self.cell_layout) and not self.cell:
+                raise ValueError("Cell layout and fill require a cell target.")
+            if not self.fill and not self.cell_layout and not (self.format and self.format.model_dump(exclude_none=True)):
                 raise ValueError("Provide format settings or a cell fill color.")
             return self
-        if self.format or self.fill:
+        if self.format or self.fill or self.cell_layout:
             raise ValueError("Use action=format for styling.")
         if self.text is None:
             raise ValueError("Provide the new text for this edit.")
@@ -64,6 +65,13 @@ class ParagraphListItem(BaseModel):
    
 Dimension = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
 Alignment = Literal["left", "center", "right"]
+
+
+class MergeRange(BaseModel, extra="forbid"):
+    row: int = Field(ge=0)
+    column: int = Field(ge=0)
+    end_row: int | None = Field(None, ge=0)
+    end_column: int | None = Field(None, ge=0)
 
 
 class Table(BaseModel):
@@ -94,6 +102,8 @@ class Table(BaseModel):
     stripe_color: Color | None = Field(None, description="Background on alternating data rows.")
     border_color: Color | None = None
     font_size_pt: Size | None = None
+    cell_padding_cm: Margins | Distance | None = None
+    merge_cells: list[MergeRange] = Field(default_factory=list, max_length=500)
     cell_formats: list[CellFormat] = Field(default_factory=list)
     repeat_header: bool = Field(False, description="Repeat the header on subsequent pages.")
     allow_row_split: bool = Field(False, description="Allow a single data row to span pages. Omit to keep its cells together.")
@@ -102,6 +112,18 @@ class Table(BaseModel):
     def validate_layout(self):
         count = len(self.table_headers)
         rows = len(self.table_rows) + 1
+        occupied = set()
+        for region in self.merge_cells:
+            r, c = region.row, region.column
+            bottom = region.end_row if region.end_row is not None else r
+            right = region.end_column if region.end_column is not None else c
+            if (not r <= bottom < rows or not c <= right < count or (r, c) == (bottom, right)
+                    or (r == 0 and bottom and self.repeat_header) or self.cell_widths_cm):
+                raise ValueError("Merge a valid rectangular range on a regular grid without crossing the repeated header.")
+            area = {(i, j) for i in range(r, bottom+1) for j in range(c, right+1)}
+            if area & occupied:
+                raise ValueError("Merge ranges must not overlap.")
+            occupied.update(area)
         for cell in self.cell_formats:
             if cell.row >= rows or cell.column >= count:
                 raise ValueError("cell_formats address is outside the table. Row and column start at zero.")
@@ -179,7 +201,8 @@ elements_lit = Literal[
     "ParagraphListItem",
     "Table",
     "Image",
-    "Equation"
+    "Equation",
+    "SectionBreak"
 ]
 
 
@@ -190,6 +213,7 @@ ELEMENT_FIELDS: dict[elements_lit, str] = {
     "Table": "table",
     "Image": "image",
     "Equation": "equation",
+    "SectionBreak": "section_break",
 }
 
 
@@ -206,13 +230,14 @@ class DocumentElement(BaseModel):
         '{"table_headers":["Item","Price"],"table_rows":[["Tea","3"]],"column_weights":[3,1]}',
     )
     image: Optional[Image] = Field(default=None, description="Use either url for a direct image link or id for an upload. Caption is optional.")
+    section_break: PageSection | None = Field(None, description="Start a new page section. Omitted settings inherit the preceding section.")
     equation: Optional[Equation] = Field(default=None, description="Content for Equation.")
 
     @model_validator(mode="after")
     def resolve_type(self):
         types = [kind for kind, field in ELEMENT_FIELDS.items() if getattr(self, field) is not None]
         if len(types) != 1:
-            raise ValueError("Provide exactly one of paragraph, header, list_item, table, image or equation.")
+            raise ValueError("Provide exactly one of paragraph, header, list_item, table, image, equation or section_break.")
         expected = types[0]
         if self.type is not None and self.type != expected:
             raise ValueError(f"Expected type '{expected}' for field '{ELEMENT_FIELDS[expected]}'.")

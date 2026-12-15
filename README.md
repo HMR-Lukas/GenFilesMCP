@@ -10,6 +10,8 @@
 
 [Preview Word changes, compare versions and edit table structure](docs/word-versions.md)
 
+[Fill Word templates, track text changes and design sections, tables and watermarks](docs/word-advanced.md)
+
 [Design Word documents with presets, optional covers and uploaded templates](docs/word-layout.md)
 
 [Manage reusable templates, uploaded fonts and Google Fonts](docs/design-library.md)

@@ -2,7 +2,7 @@
 
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
-from docx.table import Table
+from docx.table import Table, _Cell
 
 
 def _text(element):
@@ -40,13 +40,10 @@ def list_supplementary_content(doc):
 
 
 def _cells(row):
-    # Word repeats horizontally merged cells for each grid column. Expose a
-    # single address per visible cell, including rows with different widths.
-    previous = None
-    for cell in row.cells:
-        if cell._tc is not previous:
-            yield cell
-            previous = cell._tc
+    # row.cells resolves a vertical continuation to the cell above, which
+    # would silently redirect edits. Address physical cells in each row.
+    for node in row._tr.tc_lst:
+        yield _Cell(node, row.table)
 
 
 def list_blocks(doc):
@@ -57,7 +54,8 @@ def list_blocks(doc):
             rows = []
             for r, row in enumerate(part.rows):
                 rows.append([
-                    {"cell": {"table": table_index, "row": r, "column": c}, "text": cell.text}
+                    {"cell": {"table": table_index, "row": r, "column": c}, "text": cell.text,
+                     **({"read_only": True, "merged_continuation": True} if cell._tc.vMerge == "continue" else {})}
                     for c, cell in enumerate(_cells(row))
                 ])
             blocks.append({"type": "table", "table_index": table_index,
@@ -88,7 +86,10 @@ def resolve_target(paragraphs, tables, item):
         raise ValueError("Cell coordinates must be zero-based and nonnegative.")
     try:
         row = tables[address.table].rows[address.row]
-        return list(_cells(row))[address.column].paragraphs
+        cell = list(_cells(row))[address.column]
+        if cell._tc.vMerge == "continue":
+            raise ValueError("Choose the top cell of a vertical merge.")
+        return cell.paragraphs
     except IndexError:
         raise ValueError("Cell address is out of range.") from None
 

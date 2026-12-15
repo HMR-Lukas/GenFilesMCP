@@ -5,12 +5,15 @@ from pathlib import Path
 from docx import Document
 from utils.logger import get_logger
 
+from utils.design_library import load_design
+from utils.word_placeholders import fill_template
 from utils.file_limits import check_office
 from utils.download_file import download_file
 from utils.upload_file import upload_file
 from utils.office_export import publish_office, convert_to_pdf, _attach_preview
 from utils.pdf_inspection import inspect_pdf
 from utils.request_guard import current_owner
+from utils.word_revisions import proposed_view
 from utils.word_versions import compare_versions, version
 from utils.word_review import apply_comments, list_blocks, list_supplementary_content
 from utils.word_edit import edit_document
@@ -42,7 +45,9 @@ def full_context_docx(file_id, file_name, request, URL):
 
         check_office(docx_file, "docx")
         doc = Document(docx_file)
+        has_revisions = proposed_view(doc.element)
         text_body = {
+            "proposed_revision_view": has_revisions,
             "file_name": file_name,
             "source_version": version(docx_file),
             "file_id": file_id,
@@ -54,6 +59,24 @@ def full_context_docx(file_id, file_name, request, URL):
 
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
+
+def fill_word_template(body, request, url, enable_knowledge, knowledge_name):
+    if body.template_file_id:
+        source = download_file(url, _get_bearer_token(request), body.template_file_id)
+        if isinstance(source, dict):
+            return source
+    else:
+        _, source = load_design({"template_name": body.template_name}, request, url)
+    fingerprint = version(source)
+    if body.expected_version and body.expected_version != fingerprint:
+        raise ValueError("Template changed. Inspect the fields again.")
+    result = fill_template(source, body.values, body.records, body.inspect_only)
+    if body.inspect_only:
+        return {"source_version": fingerprint, "fields": result}
+    response = publish_office(result, "docx", body.file_name, request, url,
+                              enable_knowledge, knowledge_name, body.output_format, body.quality_check)
+    return loads(response) if isinstance(response, str) else response
+
 
 def compare_docx(original_id, revised_id, request, url):
     files = []
@@ -68,7 +91,7 @@ def compare_docx(original_id, revised_id, request, url):
 
 def _preview_id(body, source_version):
     # Bind the preview to the actual input, not a mutable filename or ZIP timestamps.
-    plan = body.model_dump(mode="json", include={"file_id", "edits", "table_edit"}, exclude_none=True)
+    plan = body.model_dump(mode="json", include={"file_id", "edits", "table_edit", "track_changes", "revision_author"}, exclude_none=True)
     data = dumps([source_version, plan], sort_keys=True, ensure_ascii=False).encode()
     return sha256(data).hexdigest()
 
@@ -87,9 +110,11 @@ def edit_docx(body, request, url, enable_knowledge, knowledge_name):
             raise ValueError("Source version changed. Run list_docx_elements again.")
         if body.preview_id and body.preview_id != preview_id:
             raise ValueError("Source or edits changed since the preview. Request a fresh preview.")
-        result = edit_document(source, body.edits, body.table_edit)
+        result = edit_document(source, body.edits, body.table_edit, body.revision_author if body.track_changes else None)
         check_office(result, "docx")
-        comparison = compare_versions(source, result, edits=body.edits, table_edit=body.table_edit)
+        comparison = compare_versions(source, result, edits=body.edits, table_edit=body.table_edit,
+                                      tracked=body.track_changes)
+        comparison["tracked"] = body.track_changes
         repair = body.table_edit is not None and body.table_edit.action == "repair_page_breaks"
         quality = preview = None
         if repair or (body.preview_only and body.quality_check):

@@ -9,6 +9,8 @@ from docx import Document
 from docx.table import _Cell
 from lxml import etree
 
+from utils.word_revisions import proposed_view
+
 
 def version(stream):
     return sha256(stream.getbuffer()).hexdigest()
@@ -20,6 +22,7 @@ def _signature(node):
 
 def _snapshot(stream):
     doc = Document(stream)
+    proposed_view(doc.element)
     paragraphs = [(p.text, _signature(p._p)) for p in doc.paragraphs]
     tables = []
     layouts = []
@@ -81,6 +84,11 @@ def _verify_structure(a, b, op):
     elif op.action == "delete_column":
         for row in expected:
             row.pop(c)
+    elif op.action == "merge_cells" and op.end_row is not None:
+        cells = expected[r:op.end_row+1]
+        cells[0][c] = "\n".join(row[c] for row in cells if row[c])
+        for row in cells[1:]:
+            row[c] = ""
     elif op.action == "merge_cells":
         selection = slice(c, op.end_column+1)
         expected[r][selection] = ["\n".join(filter(None, expected[r][selection]))]
@@ -140,7 +148,7 @@ def _verify(before, after, edits, op):
     return protected
 
 
-def compare_versions(source, result, *, edits=None, table_edit=None):
+def compare_versions(source, result, *, edits=None, table_edit=None, tracked=False):
     before, after = _snapshot(source), _snapshot(result)
     with ZipFile(source) as a, ZipFile(result) as b:
         names = set(a.namelist()) | set(b.namelist())
@@ -153,7 +161,7 @@ def compare_versions(source, result, *, edits=None, table_edit=None):
               "main_xml_changed": main_changed, "changes": [], "change_count": 0}
     formats = []
     if edits is not None:
-        if parts:
+        if parts and not (tracked and parts == ["word/settings.xml"]):
             raise ValueError("Unexpected change to a document part outside the body.")
         report["unchanged_cells_checked"] = _verify(before, after, edits, table_edit)
         report["verified"] = True
