@@ -1,0 +1,45 @@
+{
+  "file_name": "Kaffeekarte",
+  "output_format": "both",
+  "include_cover": false,
+  "layout": {
+    "preset": "editorial",
+    "paper_size": "A4",
+    "margins_cm": {"top": 2.4, "right": 2.3, "bottom": 2.4, "left": 2.3},
+    "accent_color": "#743825",
+    "font_size_pt": 12,
+    "heading_sizes_pt": [30, 18],
+    "alignment": "left",
+    "header": "RÖSTEREI AM HAFEN     /     SORTIMENT",
+    "footer": "Kaffeekarte     ·     Dezember 2026",
+    "page_numbers": true
+  },
+  "document_elements": [
+    {"header": {"level": 1, "text": "Kaffee für zu Hause"}},
+    {"paragraph": {"text": "Drei Röstungen für den Filter, zwei für die Espressomaschine. Alle Sorten gibt es als ganze Bohne oder frisch gemahlen.", "format": {"font_size_pt": 15, "italic": true, "color": "594337", "space_after_pt": 16}}},
+    {"header": {"level": 2, "text": "Die fünf Röstungen"}},
+    {"table": {
+      "table_headers": ["Kaffee", "Geschmacksprofil", "Preis / 250 g"],
+      "table_rows": [
+        ["Yirgacheffe", "Jasmin, Bergamotte und Pfirsich", "12,90 €"],
+        ["Huila", "Haselnuss, Karamell und Apfel", "11,50 €"],
+        ["Kenia AA", "Johannisbeere und Grapefruit", "13,90 €"],
+        ["Santos", "Milchschokolade und Mandel", "10,90 €"],
+        ["Mandheling", "Kakao, Zedernholz und Gewürze", "12,50 €"]
+      ],
+      "column_weights": [3, 6, 2.6],
+      "column_alignments": ["left", "left", "right"],
+      "style": "Normal Table",
+      "stripe_color": "F7EEE6",
+      "border_color": "E3D3C4",
+      "font_size_pt": 11,
+      "cell_formats": [{"row": 4, "column": 2, "bold": true, "color": "743825"}],
+      "repeat_header": true
+    }},
+    {"header": {"level": 2, "text": "Welche Sorte passt zu mir?"}},
+    {"paragraph": {"text": "**Für den Handfilter** empfehlen wir Yirgacheffe für eine blumige Tasse und Kenia AA für eine kräftige Fruchtnote. Wer es milder mag, greift zu Huila."}},
+    {"paragraph": {"text": "**Für Espresso** ist Santos der weichere Einstieg. Seine Schokoladennote kommt auch im Cappuccino zur Geltung. Mandheling schmeckt würziger und besonders kräftig."}},
+    {"header": {"level": 2, "text": "Frisch gemahlen"}},
+    {"paragraph": {"text": "Sag uns bei der Bestellung, ob du eine Mühle hast. Falls nicht, mahlen wir die Bohnen passend für deine Zubereitungsart."}}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "preset": "editorial",
+  "font_name": "Carlito",
+  "heading_font": "Caladea",
+  "accent_color": "#784128",
+  "text_color": "#382E28",
+  "heading_sizes_pt": [26, 18, 14],
+  "margins_cm": 2.2,
+  "footer": "{page} / {pages}",
+  "footer_alignment": "right"
+}

@@ -32,6 +32,7 @@ Add an element like this to `document_elements`. Only `table_headers` and `table
 - Omit widths for automatic sizing. To fit the available text area, replace both fixed width fields with `"column_weights": [1, 3, 1]`.
 - Choose fixed widths that fit the page. In `cell_widths_cm`, every row must have the same total width. A null row inherits `column_widths_cm`.
 - Both row settings start with the header. Heights are minimums in centimeters. Use `null` for automatic height.
+- Rows stay together across page breaks by default. Use `repeat_header: true` to repeat the column names. Use `allow_row_split: true` to allow a row to continue on the next page. A row taller than the printable area may span pages in either mode.
 - Set each column to `left`, `center` or `right`. Alignment includes the header.
 - Choose `Light List Accent 1` (default), `Light Shading Accent 1`, `Table Grid` or `Normal Table`.
 

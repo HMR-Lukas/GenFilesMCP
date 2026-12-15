@@ -12,6 +12,7 @@ from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
 from utils.word_review import resolve_target
+from utils.word_layout import apply_format, set_cell_fill
 
 
 def _replace(paragraph, find, text):
@@ -96,7 +97,13 @@ def edit_document(source, edits):
             if address not in targets:
                 targets[address] = resolve_target(paragraphs, tables, edit)
             target = targets[address]
-            if edit.action == "replace":
+            if edit.action == "format":
+                if edit.fill:
+                    set_cell_fill(target[0]._parent, edit.fill)
+                if edit.format:
+                    for paragraph in target:
+                        apply_format(paragraph, edit.format.model_dump(exclude_none=True))
+            elif edit.action == "replace":
                 if edit.find:
                     matches = [p for p in target if edit.find in p.text]
                     if not matches:

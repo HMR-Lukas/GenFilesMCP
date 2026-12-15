@@ -50,6 +50,20 @@ def apply(*changes):
 
 
 class WordEditTests(unittest.TestCase):
+    def test_restyle_paragraph_and_cell_preserves_contents(self):
+        doc = apply({"action": "format", "index": 1, "format": {"font_size_pt": 14, "color": "116699"}},
+                    {"action": "format", "cell": PRICE, "fill": "#FFCCAA", "format": {"bold": False}})
+        p = doc.paragraphs[1]
+        self.assertEqual(p.text, "Grüner Tee und Tee.")
+        self.assertEqual(p.runs[0].font.size.pt, 14)
+        self.assertEqual(str(p.runs[0].font.color.rgb), "116699")
+        self.assertTrue(p.runs[0].bold)
+        self.assertEqual(len(doc.inline_shapes), 1)
+        cell = doc.tables[0].cell(1, 1)
+        self.assertEqual(cell.text, "4,90 €")
+        self.assertFalse(cell.paragraphs[0].runs[0].bold)
+        self.assertEqual(cell._tc.xpath("./w:tcPr/w:shd/@w:fill"), ["FFCCAA"])
+
     def test_price_edit_preserves_package_and_style(self):
         source = sample()
         original = source.getvalue()

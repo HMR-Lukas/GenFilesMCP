@@ -1,5 +1,6 @@
 from typing import List, Literal
 from pydantic import Field, BaseModel, field_validator
+from utils.word_design import WordLayout
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
 from utils.pydantic_models_arguments import (
@@ -35,8 +36,10 @@ class GenerateMarkdownRequest(BaseModel):
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
  
 class DocxBodyElements(OfficeOutput):
-    document_cover: Cover = Field(default_factory=Cover, description="Optional cover metadata. Omit for no cover.")
-    columns_body: Literal[1, 2] = Field(default=1, description="Number of text columns in the body.")
+    include_cover: bool | None = Field(None, description="False suppresses all cover metadata. True creates a separate cover. Omit for legacy metadata behavior.")
+    document_cover: Cover | None = Field(default_factory=Cover, description="Optional. Omit unless a cover or title block is requested.")
+    layout: WordLayout = Field(default_factory=WordLayout, description="Optional page, typography, branding, header/footer and contents settings.")
+    columns_body: Literal[1, 2] | None = Field(None, description="Omit to inherit DOCX columns, otherwise defaults to one.")
     document_elements: List[DocumentElement] = Field(description="Ordered document elements. Prefer separate entries for header, paragraph, list_item, table, image and equation. A grouped heading and its content are expanded automatically.")
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
 

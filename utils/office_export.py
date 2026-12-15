@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 from utils.authorization import _get_bearer_token
+from utils.design_library import font_environment
 from utils.download_file import download_file
 from utils.get_user_id import get_user_id
 from utils.knowledge import create_knowledge
@@ -20,7 +21,7 @@ logger = get_logger(__name__)
 PARTS = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
 
 
-def convert_to_pdf(source: BytesIO, extension: str) -> BytesIO:
+def convert_to_pdf(source: BytesIO, extension: str, user_id=None) -> BytesIO:
     if extension not in PARTS:
         raise ValueError("PDF export supports DOCX, XLSX and PPTX files.")
     try:
@@ -49,6 +50,7 @@ def convert_to_pdf(source: BytesIO, extension: str) -> BytesIO:
                  "--headless", "--norestore", "--convert-to", "pdf",
                  "--outdir", directory, str(document)],
                 check=True, timeout=90, capture_output=True,
+                env=font_environment(root, user_id),
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError("PDF export timed out after 90 seconds.") from None
@@ -73,7 +75,8 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
     results = {}
     for kind in formats[output_format]:
         try:
-            data = convert_to_pdf(source, extension) if kind == "pdf" else source
+            owner = user_id if isinstance(request.get("headers"), dict) else None
+            data = convert_to_pdf(source, extension, owner) if kind == "pdf" else source
             data.seek(0)
             data.name = f"{filename}.{kind}"
             response, metadata = upload_file(

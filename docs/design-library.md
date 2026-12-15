@@ -1,0 +1,61 @@
+# Reusable designs and fonts
+
+## Shared library
+
+With Docker Compose, put files in these folders next to `docker-compose.yml`.
+
+| Folder | Files | How to select them |
+| --- | --- | --- |
+| [designs/templates](../designs/templates/) | Word design references (.docx) or layout settings (.json) | Exact filename in `layout.template_name` |
+| [designs/fonts](../designs/fonts/) | TrueType (.ttf) or OpenType (.otf) | Internal family name in `layout.font_name` or `layout.heading_font` |
+
+For production set `ENABLE_WORD_ELEMENT_FILLING=true` in the Compose project's `.env` to enable structured Word generation. The development override already enables it. To keep designs outside the checkout, set `GENFILES_DESIGN_DIR` to an absolute host directory containing `templates` and `fonts`. For example, on Windows use `GENFILES_DESIGN_DIR=C:/GenFiles/designs`. Apply configuration changes with `docker compose up -d --build` using your usual Compose files.
+
+The container reads the shared folders through a read-only mount. Add or replace files on the host without rebuilding. Keep templates directly in `templates` and use short, plain filenames such as `Brand 2026.docx`. Copy [Coffee.json](../designs/templates/Coffee.json) to a new name before editing. The sample is tracked by Git. Other files in these two folders are ignored by default.
+
+Call `list_design_assets` to see filenames, presets, available PDF font families and whether personal storage is active. If Open WebUI cached the tool list, reconnect the MCP server and start a fresh chat.
+
+## Personal library
+
+Use streamable HTTP with the caller's Open WebUI authorization header. A server-wide OWUI_API_KEY or stdio connection supports shared assets only. Personal assets belong to the verified account, across chats. A personal template with the same filename takes precedence over a shared one.
+
+Ask the assistant to save a trusted chat attachment. The assistant looks up the file with `chat_context` and calls `save_design_asset` with `file_id` and `file_name`. The limit is 16 MiB per file. Existing files are preserved. Use a new filename for a revision. If your Open WebUI configuration blocks font uploads, use the shared folder.
+
+To install a [Google Fonts](https://developers.google.com/fonts/docs/css2) family, call `save_design_asset` with only `{"google_font":"Open Sans"}`. The server requests regular, bold, italic and bold italic, falling back to fewer styles if necessary. It accepts compatible TTF responses from fonts.gstatic.com. If a family is unavailable, supply the individual TTF or OTF files. Google receives the family query. Document text and Open WebUI credentials stay out of these requests. Saved fonts work offline for subsequent exports. Check the font license for your intended use.
+
+The Compose volume `design-library` at `/home/app/.genfiles` stores personal files, including the complete uploaded DOCX. Back up this volume alongside the shared directory. Removing the volume with `docker compose down -v` erases personal assets. Use blank reference documents without confidential material. Account filtering applies to the library tools and PDF conversion. Deploy separate instances for mutually untrusted users because the existing Python generation tools can run code with the server's filesystem permissions.
+
+### Download security
+
+The downloader accepts only the Google Fonts CSS endpoint and versioned TTF paths on fonts.gstatic.com. Direct TLS connections verify hostnames and require a chain to a bundled [Google Trust Services](https://pki.goog/repository/) root matching an approved SHA-256 fingerprint. Redirects, proxy settings and additional local trust roots are ignored. TLS inspection or a change of trust anchors can block downloads. Review new fingerprints before updating the allowlist. Use a trusted local font if direct access is unavailable.
+
+The Docker image runs OpenType Sanitizer on new font uploads and downloads before checking their family with fontconfig. Existing library files and administrator-provided shared fonts are outside that check. Only use trusted files. On non-Docker installations, install `opentype-sanitizer` and `fontconfig` for these operations.
+
+## Applying a design
+
+A JSON template contains only [Word layout fields](word-layout.md). It cannot reference another template. Explicit layout fields override the JSON settings, which override the preset. A DOCX reference supplies styles, page settings and supported header and footer content. For a one-time uploaded reference use `template_file_id` instead of `template_name`.
+
+```json
+{
+  "file_name": "Coffee",
+  "include_cover": false,
+  "layout": {
+    "template_name": "Coffee.json",
+    "font_name": "Open Sans",
+    "heading_font": "Open Sans"
+  },
+  "document_elements": [
+    {"header": {"level": 1, "text": "Seasonal coffee"}},
+    {"paragraph": {"text": "Ask about our current single-origin selection."}}
+  ],
+  "output_format": "both"
+}
+```
+
+DOCX files reference fonts by name. Install the same fonts on the computer running Word for matching typography. LibreOffice uses the shared and account-specific fonts during PDF export. Missing families or styles can cause substitution.
+
+## Try it in Open WebUI
+
+> List my templates and fonts. Install Open Sans from Google Fonts if missing. Use Coffee.json and Open Sans for both headings and body text. Create a one-page coffee menu with a three-column price table, no cover. Return Word and PDF files.
+
+> Save the attached Brand.docx as my personal design template and the attached Brand-Regular.ttf as a reusable font. Tell me the template filename and font family I should use in future chats.

@@ -1,14 +1,20 @@
 This tool is designed to generate Word documents for reports or academic papers. The input required is a JSON object structured as follows:
 
-- `document_cover`: Optional. Omit for a document without a cover. Only include fields with useful values.
+- `include_cover`: Default to false unless a cover is requested. False suppresses all cover metadata. For a document title without a cover use a level 1 header as the first body element. True creates a separate, unnumbered cover page.
+- For a saved design use `layout.template_name` from list_design_assets and omit template_file_id. Only pass requested overrides. Use exact family names in layout.font_name and layout.heading_font. To install a Google font on request call save_design_asset with google_font first if missing. For a new uploaded font use file_id and file_name. Confirm successful installation before promising PDF font fidelity.
+- `document_cover`: Optional. Omit when include_cover is false. Only include fields with useful values.
   - `title`: The title of the document.
   - `subtitle`: An optional subtitle for additional context.
   - `description`: A brief description of the document's purpose.
   - `author`: The author's name.
   - `month`: The month of publication (e.g., "January").
   - `year`: The year of publication (e.g., "2024").
-  - `page_break`: A boolean indicating whether to start the body content on a new page.
-- `columns_body`: Use `1` (default) or `2` text columns.
+  - `logo`: Optional image object with id or url and width_cm.
+  - `title_format`: Optional text formatting. Use author_label to localize the author prefix.
+  - `page_break`: Legacy option when include_cover is omitted. False places metadata above the body.
+- `layout`: Optional. Presets: classic (default), modern, editorial, minimal. Example: `{"preset":"modern","paper_size":"A4","orientation":"portrait","margins_cm":2,"accent_color":"#155B58","font_name":"Arial","font_size_pt":11,"header":"Company","footer":"Page {page} / {pages}","table_of_contents":true}`. Set table_of_contents only when there are headings. Use page_numbers=true for an automatic footer number. For a user-provided Word design use layout.template_file_id from chat_context. Do not copy the reference content.
+- `columns_body`: Use `1` (default) or `2` text columns. For a DOCX reference omit columns_body, preset, table style, fonts, margins, header and footer unless the user asks for an override. The reference supplies those settings.
+- For multi-page tables set repeat_header=true. Keep allow_row_split=false unless the user specifically requests split rows.
 - `document_elements`: An ordered list of elements that make up the document body.
 - `file_name`: The name of the output file (without the file extension).
 - `output_format`: Use `pdf` for PDF only, `both` for DOCX and PDF, or `original` for DOCX (default). Return all download links unchanged.
@@ -17,11 +23,13 @@ This tool is designed to generate Word documents for reports or academic papers.
 
 Prefer separate entries in reading order, e.g. `[{"header":{"level":1,"text":"Coffee"}},{"paragraph":{"text":"Our selection."}}]`. The server also accepts grouped fields and expands the heading first, followed by the other fields in their supplied order. Omit `type` to let the server infer it.
 
+Style a header, paragraph or list inside its own `format` object, e.g. `{"paragraph":{"text":"Note","format":{"font_size_pt":14,"bold":true,"color":"#235586","alignment":"center","space_after_pt":10}}}`. Use `format.page_break_before` on a heading to start a new page. Colors are six-digit RGB hex values.
+
 - `ParagraphBody`: Used for regular paragraphs. **Do not use this type for headers, lists, tables, images, or equations**, as the backend will fail to generate the document.
 - `ParagraphHeader`: Used for section headers.
 - `ParagraphListItem`: Used for list items. Note that list items do **not support Markdown formatting** for bold or italic text. Do not use this type for equations.
 - `Table`: Create editable Word tables. Put all settings directly inside `table`. Keep layout instructions out of the caption.
-  Prefer relative weights unless exact measurements are requested. Fixed widths must fit the available text column. Use only supported field names and never invent color or border options.
+  Prefer relative weights unless exact measurements are requested. Use header_color for the header background, header_text_color, stripe_color, border_color and cell_formats for overrides. For example `"cell_formats":[{"row":1,"column":2,"fill":"FFEEDD","bold":true}]`. Row zero is the header.
   Example: `{"type":"Table","table":{"table_headers":["Item","Description","Price"],"table_rows":[["Tea","Green tea","3.00"]],"column_weights":[1,3,1],"column_alignments":["left","left","right"],"row_heights_cm":[1,null],"style":"Table Grid","repeat_header":true}}`
   Use `column_weights` to fit the text area or `column_widths_cm` for fixed sizes. For different cell boundaries per row use e.g. `column_widths_cm: [3,8,3]` with `cell_widths_cm: [null,[4,7,3]]`. Include the header first in all per-row settings. Omit sizing to use Word's automatic layout.
 - `Image`: Embed a user-provided direct image link as `{"type":"Image","image":{"url":"https://example.org/photo.jpg","caption":"Photo"}}`. Copy the link exactly, including its query string. Skip chat_context for URLs. For a chat upload use `{"image":{"id":"uploaded-file-id"}}`. Supply exactly one source. Captions are optional.

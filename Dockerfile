@@ -14,6 +14,10 @@ RUN apt-get update && apt-get install -y \
     --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
+# Validate downloaded fonts before exposing them to fontconfig or LibreOffice.
+RUN apt-get update && apt-get install -y --no-install-recommends opentype-sanitizer \
+    && rm -rf /var/lib/apt/lists/*
+
 # Set the working directory inside the container
 WORKDIR /app
 
@@ -42,6 +46,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # the unprivileged `app` user to reduce risk from container compromise.
 RUN groupadd -r app \
     && useradd -r -g app -d /home/app -m -s /bin/bash app \
+    && install -d -o app -g app /home/app/.genfiles \
     && chown -R app:app /app
 
 # Set HOME and switch to the unprivileged user for runtime

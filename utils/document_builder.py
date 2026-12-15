@@ -1,86 +1,22 @@
+from copy import deepcopy
 from utils.word_table import add_word_table
 from docx import Document
-from docx.shared import Inches
+from docx.shared import Cm
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.section import WD_SECTION_START
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import math2docx
-import os
-import numpy as np
+from utils.design_library import load_design
+from utils.word_layout import (add_contents, apply_format, bookmark_heading, configure_bands,
+                               configure_page, configure_styles, format_font, import_bands,
+                               import_design, text_width)
 from utils.download_file import download_file
 from utils.web_image import download_web_image
 from utils.authorization import _get_bearer_token
 from utils.img_dimensions import img_dimensions
 import re
-from utils.logger import get_logger
 
-logger = get_logger(__name__)
-
-def vertical_center(metadata_dict: dict, doc: Document) -> int:
-    """
-    Estimate how many empty lines are needed to vertically center cover metadata.
-
-    The function approximates text height using predefined font-size heuristics
-    and page margins from the first document section.
-
-    Args:
-        metadata_dict (dict): Cover metadata containing keys such as title,
-            subtitle, description, author, month, and year.
-        doc (Document): Target python-docx document used to read page metrics.
-
-    Returns:
-        int: Number of empty lines to insert before cover content.
-    """
-    # Constantes
-    EMU_INCH = 914400
-    CHAR_WIDTH_FACTOR = 0.7  # Ancho promedio de cada carácter como fracción del tamaño de la fuente
-    DEFAULT_LINE_HEIGHT = 0.1667  # Altura de línea en pulgadas (12 pt)
-
-    # Tamaños de fuente por clave (en pulgadas)
-    font_sizes = {
-        'title': 0.5,
-        'subtitle': DEFAULT_LINE_HEIGHT,
-        'description': DEFAULT_LINE_HEIGHT,
-        'author': DEFAULT_LINE_HEIGHT,
-        'month': DEFAULT_LINE_HEIGHT,
-        'year': DEFAULT_LINE_HEIGHT,
-    }
-
-    # Dimensiones de página y márgenes (en pulgadas)
-    section = doc.sections[0]
-    page_height = section.page_height / EMU_INCH
-    page_width = section.page_width / EMU_INCH
-    top_margin = section.top_margin / EMU_INCH
-    bottom_margin = section.bottom_margin / EMU_INCH
-    left_margin = section.left_margin / EMU_INCH
-    right_margin = section.right_margin / EMU_INCH
-
-    # Ancho útil de página
-    useful_width = page_width - left_margin - right_margin
-
-    # Calcular espacio vertical total usado
-    total_vertical_space_used = 0.0
-    keys = ['title', 'subtitle', 'description', 'author', 'month', 'year']
-
-    for key in keys:
-        text = metadata_dict.get(key, "")
-        length = len(text)
-        font_size = font_sizes.get(key, DEFAULT_LINE_HEIGHT)
-        text_width = length * font_size * CHAR_WIDTH_FACTOR
-        lines_used = int(np.ceil(text_width / useful_width)) if useful_width > 0 else 1
-        # Espacio vertical: líneas * altura de línea + interlineado extra
-        space_used = lines_used * font_size + max(0, lines_used - 1) * font_size
-        total_vertical_space_used += space_used
-
-    # Espacio restante y líneas vacías
-    useful_height = page_height - top_margin - bottom_margin
-    remaining_space = (useful_height - total_vertical_space_used) / 2
-    empty_lines = np.ceil(remaining_space / (2 * DEFAULT_LINE_HEIGHT))  # Manteniendo la lógica original
-
-    logger.info(f"=> Vertical centering calculated.")
-
-    return int(empty_lines)
 def parse_markdown_text(text):
     """
     Parse a text string with simple Markdown emphasis into styled segments.
@@ -108,157 +44,164 @@ def parse_markdown_text(text):
             segments.append({'text': part, 'bold': False, 'italic': False})
     return segments
 
-def build_docx_from_dict(doc_dict, buffer, request, URL):
-    """
-    Build a DOCX document from a normalized dictionary representation.
+def _image(doc, item, request, url, columns, logo=False):
+    image = (download_web_image(item["url"]) if item.get("url") else
+             download_file(url, _get_bearer_token(request), item["id"]))
+    if isinstance(image, dict):
+        raise ValueError(image["error"]["message"])
+    w, h = img_dimensions(image, body_columns=columns)
+    section = doc.sections[-1]
+    max_height = section.page_height.cm - section.top_margin.cm - section.bottom_margin.cm
+    width = min(item.get("width_cm") or (4 if logo else w * 2.54), text_width(section, columns),
+                max_height * (0.25 if logo else 0.9) * w / h)
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH[item.get("alignment", "center").upper()]
+    p.add_run().add_picture(image, width=Cm(width), height=Cm(width * h / w))
+    p.paragraph_format.keep_with_next = bool(item.get("caption"))
 
-    The function generates a cover, optional page break/columns, and body
-    elements (headers, paragraphs, lists, tables, images, and equations).
-    Images are downloaded using the request authorization header; when an image
-    cannot be loaded, a placeholder caption is inserted.
 
-    Args:
-        doc_dict (dict): Structured document definition with metadata and
-            sections.
-        buffer (BytesIO): Writable in-memory buffer where the DOCX is saved.
-        request: Incoming request object used to extract authorization.
-        URL (str): Base URL for file-download operations.
-
-    Returns:
-        BytesIO: The input buffer positioned at the beginning with DOCX content.
-
-    Raises:
-        ValueError: If a table element is missing required headers or rows.
-    """
-    logger.info("=> Starting document generation ...")
-
-    metadata_data = doc_dict.get("metadata", {})
-    sections_data = doc_dict.get("sections", [])
-    # Sort sections by index_element
-    sections_data.sort(key=lambda x: x.get("index_element", 0))
-    font = doc_dict.get("font", "Times New Roman")
-    columns_body = doc_dict.get("columns_body", 1)
-    columns_body = int(columns_body)
-    if columns_body > 2:
-        columns_body = 2  # Limitar a máximo 2 columnas
-    elif columns_body < 1:
-        columns_body = 1  # Mínimo 1 columna
-
-    doc = Document()
-
-    meta = {key: value.replace("*", "").strip() for key, value in metadata_data.items()
-            if key in ("title", "subtitle", "description", "author", "month", "year")
-            and isinstance(value, str) and value.replace("*", "").strip()}
-    page_break_requested = bool(meta) and str(metadata_data.get("page_break", False)).lower() == "true"
-    if page_break_requested:
-        for _ in range(vertical_center(meta, doc)):
-            doc.add_paragraph("")
-
-    date = " ".join(meta[key] for key in ("month", "year") if key in meta)
+def _cover(doc, meta, layout, font, request, url):
+    if meta.get("logo"):
+        _image(doc, meta["logo"], request, url, 1, logo=True)
+    date = " ".join(meta.get(k, "").strip() for k in ("month", "year")).strip()
     for key in ("title", "subtitle", "description", "author", "date"):
-        text = date if key == "date" else meta.get(key)
+        text = date if key == "date" else meta.get(key, "").replace("*", "").strip()
         if not text:
             continue
-        paragraph = doc.add_paragraph()
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        run = paragraph.add_run(f"Autor: {text}" if key == "author" else text)
-        run.font.name = font
-        run.font.size = Inches(0.5 if key == "title" else 12 / 72)
+        label = meta.get("author_label", "Autor")
+        if layout.uses_template and key in ("title", "subtitle"):
+            p = doc.add_paragraph(text, style=key.title())
+            format_font(p.runs[0].font, layout.heading_font or font, color=layout.accent_color)
+            if key == "title":
+                apply_format(p, meta.get("title_format"))
+            continue
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = p.add_run(f"{label}: {text}" if key == "author" and label else text)
         run.bold = key == "title"
         run.italic = key == "subtitle"
+        if key == "title":
+            format_font(run.font, layout.heading_font or font, 36, layout.accent_color)
+            apply_format(p, meta.get("title_format"))
+        else:
+            format_font(run.font, font, 16 if key == "subtitle" else 12, layout.text_color)
 
-    if columns_body > 1:
-        # Si hay columnas, usamos el section break para controlar el salto de página
-        section_type = WD_SECTION_START.NEW_PAGE if page_break_requested else WD_SECTION_START.CONTINUOUS
-        new_section = doc.add_section(start_type=section_type) if meta else doc.sections[0]
-        sectPr = new_section._sectPr
-        cols = sectPr.find(qn('w:cols'))
+
+def _paragraph(doc, item, text, layout, font, style=None):
+    p = doc.add_paragraph(style=style)
+    if not style:
+        alignment = layout.alignment or ("justify" if not layout.uses_template else None)
+        if alignment:
+            p.alignment = WD_ALIGN_PARAGRAPH[alignment.upper()]
+    for segment in parse_markdown_text(text):
+        if not segment["text"]:
+            continue
+        run = p.add_run(segment["text"])
+        if segment["bold"]:
+            run.bold = True
+        if segment["italic"]:
+            run.italic = True
+        size = layout.font_size_pt or (None if layout.uses_template else 12)
+        format_font(run.font, font, size, layout.text_color)
+    apply_format(p, item.get("format"))
+
+
+def build_docx_from_dict(doc_dict, buffer, request, URL):
+    """Render a structured document using optional layout and reference styles."""
+    doc = Document()
+    layout, source = load_design(doc_dict.get("layout"), request, URL)
+    items = sorted(doc_dict.get("sections", []), key=lambda x: x.get("index_element", 0))
+    columns = doc_dict.get("columns_body")
+    reference_style = None
+    reference_cols = None
+    reference = None
+    if layout.template_file_id:
+        source = download_file(URL, _get_bearer_token(request), layout.template_file_id)
+        if isinstance(source, dict):
+            raise ValueError(source["error"]["message"])
+    if source is not None:
+        reference = import_design(doc, source)
+        reference_cols = reference.sections[-1]._sectPr.find(qn("w:cols"))
+        if columns is None and reference_cols is not None:
+            columns = int(reference_cols.get(qn("w:num"), "1"))
+            if columns not in (1, 2):
+                raise ValueError("This reference has more than two columns. Specify columns_body=1 or 2.")
+        if reference.tables and reference.tables[0].style is not None:
+            reference_style = reference.tables[0].style.name
+    columns = columns or 1
+    configure_page(doc.sections[0], layout, columns)
+    configure_styles(doc, layout)
+    font = layout.font_name or (None if reference else doc_dict.get("font", "Times New Roman"))
+
+    include = doc_dict.get("include_cover")
+    meta = dict(doc_dict.get("metadata") or {}) if include is not False else {}
+    has_meta = bool(meta.get("logo")) or any(meta.get(k, "").replace("*", "").strip()
+        for k in ("title", "subtitle", "description", "author", "month", "year"))
+    if include and not has_meta:
+        meta["title"] = doc_dict.get("file_name", "Document")
+        has_meta = True
+    separate = include is True or (has_meta and meta.get("page_break", False))
+    if has_meta:
+        _cover(doc, meta, layout, font, request, URL)
+    if separate:
+        doc.add_section(WD_SECTION_START.NEW_PAGE)
+        # A first-section margin is honored by both Writer and Word.
+        cover = doc.sections[0]
+        room = cover.page_height - cover.top_margin - cover.bottom_margin
+        cover.top_margin += int(room * (0.18 if meta.get("logo") else 0.28))
+    section = doc.sections[-1]
+    if separate:
+        section.header.is_linked_to_previous = False
+        section.footer.is_linked_to_previous = False
+    if reference:
+        import_bands(reference, section, layout)
+    configure_bands(section, layout, separate)
+    if layout.table_of_contents:
+        add_contents(doc, items, layout)
+        if layout.toc_page_break and columns == 1:
+            doc.add_page_break()
+    if columns == 2:
+        if layout.table_of_contents or (has_meta and not separate):
+            new_page = layout.table_of_contents and layout.toc_page_break
+            section = doc.add_section(WD_SECTION_START.NEW_PAGE if new_page else WD_SECTION_START.CONTINUOUS)
+            for restart in section._sectPr.xpath("./w:pgNumType"):
+                section._sectPr.remove(restart)
+        cols = section._sectPr.find(qn("w:cols"))
         if cols is None:
-            cols = OxmlElement('w:cols')
-            sectPr.append(cols)
-        cols.set(qn('w:num'), str(columns_body))
-    elif page_break_requested:
-        # Si no hay columnas pero sí salto, usamos salto manual
-        doc.add_page_break()
-    
-    # Contadores para numeración automática de captions
-    equation_counter = 1
-    
-    for item in sections_data:
-        # Detect type using the discriminator first if available
-        item_type = item.get("type", None)
-        
-        if item_type == "ParagraphHeader" or ("text" in item and "level" in item):  # ParagraphHeader
+            cols = OxmlElement("w:cols")
+            section._sectPr.append(cols)
+        if reference_cols is not None and reference_cols.get(qn("w:num")) == "2":
+            cols.attrib.update(reference_cols.attrib)
+            for child in reference_cols:
+                cols.append(deepcopy(child))
+        cols.set(qn("w:num"), "2")
+
+    for index, item in enumerate(items):
+        kind = item.get("type")
+        if kind == "ParagraphHeader" or ("text" in item and "level" in item):
             heading = doc.add_heading(item["text"], level=item.get("level", 2))
-            # if item.get("alignment") == "center":
-            #     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if not reference and not layout.heading_alignment:
+                heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
             if heading.runs:
-                heading.runs[0].font.name = font
-        
-        elif item_type == "ParagraphBody" or (item_type is None and "text" in item and "bold" not in item):  # ParagraphBody
-            current_paragraph = doc.add_paragraph()
-            current_paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            # Parse text for **bold** and *italic*
-            segments = parse_markdown_text(item.get("text", ""))
-            for seg in segments:
-                run = current_paragraph.add_run(seg['text'])  # Agregar salto de línea después de cada segmento para mantener formato
-                run.bold = seg['bold']
-                run.italic = seg['italic']
-                run.font.size = Inches(12 / 72)
-                run.font.name = font
-
-        elif item_type == "ParagraphListItem" or "items" in item:  # ParagraphListItem
-            for it in item["items"]:
-                p = doc.add_paragraph(style='List Bullet' if item.get("list_style") == "List Bullet" else 'List Number')
-                segments = parse_markdown_text(it)
-                for seg in segments:
-                    run = p.add_run(seg['text'])
-                    run.bold = seg['bold']
-                    run.italic = seg['italic']
-                    run.font.size = Inches(12 / 72)
-                    run.font.name = font
-        
-        elif item_type == "Table" or "table_headers" in item:  # Table
-            add_word_table(doc, item, font, columns_body)
-
-        elif item_type == "Image" or "id" in item or "url" in item:
-            web_url = item.get("url")
-            try:
-                if web_url:
-                    image_file = download_web_image(web_url)
-                else:
-                    image_file = download_file(URL, _get_bearer_token(request), item["id"])
-                if isinstance(image_file, dict) and "error" in image_file:
-                    raise ValueError(image_file["error"]["message"])
-                if not image_file or (hasattr(image_file, 'getbuffer') and len(image_file.getbuffer()) == 0):
-                    raise ValueError("Downloaded image is empty or invalid.")
-                img_width, img_height = img_dimensions(image_file, body_columns=columns_body)
-                doc.add_picture(image_file, width=Inches(img_width), height=Inches(img_height))
-                last_paragraph = doc.paragraphs[-1] 
-                last_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            except Exception as e:
-                if web_url:
-                    raise
-                logger.warning(f"Failed to load image {item['id']}: {e}. Adding placeholder.")
-                doc.add_paragraph(f"[Image Placeholder: {item.get('caption', 'No caption')}]", style='Caption')
-                doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                format_font(heading.runs[0].font, layout.heading_font or font)
+            apply_format(heading, item.get("format"))
+            if layout.table_of_contents and item["level"] <= layout.toc_depth:
+                bookmark_heading(heading, index)
+        elif kind == "ParagraphBody" or (kind is None and "text" in item):
+            _paragraph(doc, item, item["text"], layout, font)
+        elif kind == "ParagraphListItem" or "items" in item:
+            for text in item["items"]:
+                _paragraph(doc, item, text, layout, font, item.get("list_style", "List Number"))
+        elif kind == "Table" or "table_headers" in item:
+            add_word_table(doc, item, font, columns, layout, reference_style)
+        elif kind in ("Image", "Equation") or any(key in item for key in ("id", "url", "latex")):
+            if "latex" in item:
+                math2docx.add_math(doc.add_paragraph(), item["latex"])
+            else:
+                _image(doc, item, request, URL, columns)
             if item.get("caption"):
-                p = doc.add_paragraph(item["caption"], style='Caption')
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        
-        elif item_type == "Equation" or "latex" in item:  # Equation
-            p = doc.add_paragraph()
-            math2docx.add_math(p, item["latex"])
-            if item.get("caption"):
-                caption_text = item.get("caption", f"Equation {equation_counter}: ")
-                if not item.get("caption"):
-                    equation_counter += 1
-                p_cap = doc.add_paragraph(caption_text, style='Caption')
-                p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        
-
-    logger.info("=> Document generation completed!")
+                caption = doc.add_paragraph(item["caption"], style="Caption")
+                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
     doc.save(buffer)
     buffer.seek(0)
     return buffer

@@ -11,6 +11,7 @@ import uvicorn
 
 # Utilities
 from utils.office_export import export_uploaded_pdf
+from utils.design_library import list_assets, save_asset, session_owner
 from utils.logger import configure_logging, get_logger
 configure_logging()
 from utils.load_md_templates import load_md_templates
@@ -74,6 +75,23 @@ if MCP_TRANSPORT == "streamable-http":
         """
         # Chat access must use the caller's session, never the server API key.
         return get_chat_context(OWUI_URL, get_http_headers())
+
+
+@mcp.tool(name="list_design_assets", title="List templates and fonts")
+def list_design_assets() -> dict:
+    """List reusable Word template filenames, presets and PDF font family names."""
+    return list_assets(session_owner(build_request_context(), OWUI_URL))
+
+
+if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:
+    @mcp.tool(name="save_design_asset", title="Save a personal template or font")
+    def save_design_asset(file_id: str | None = None, file_name: str | None = None,
+                          google_font: str | None = None) -> dict:
+        """Save a trusted upload (file_id and file_name with .docx/.json/.ttf/.otf)
+        or a Google Fonts family (google_font only) for reuse. Only on user request.
+        Return exact names for layout.template_name, font_name or heading_font.
+        """
+        return save_asset(build_request_context(), OWUI_URL, file_id, file_name, google_font)
 
 
 @mcp.tool(
@@ -172,7 +190,8 @@ def generate_word_structured(
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
             KNOWLEDGE_COLLECTION_NAME,
-            body.output_format
+            body.output_format,
+            layout=body.layout, include_cover=body.include_cover
         )
     except Exception as e:
         logger.error(f"Error generating Word document: {e}")
@@ -247,6 +266,7 @@ def edit_docx(body: EditDocxRequest):
     Copy the original index or cell for each change. Use replace with find to change
     a unique substring, or omit find to replace the paragraph or cell text.
     Use insert_before, insert_after or append to add paragraphs. Edits run in order.
+    Use action=format with format settings or a cell fill color to restyle a target without changing text.
     Any invalid edit cancels the batch. Return all requested download links unchanged.
     """
     return _edit_docx(body, build_request_context(), OWUI_URL,

@@ -51,8 +51,8 @@ class WordStabilityTests(unittest.TestCase):
         build([{"table": {**TABLE, "column_widths_cm": [10, 5.24]}}])
 
     def test_unknown_option_includes_supported_fields(self):
-        with self.assertRaisesRegex(ValidationError, "header_color.*column_weights"):
-            build([{"table": {**TABLE, "header_color": "990000"}}])
+        with self.assertRaisesRegex(ValidationError, "unknown_color.*column_weights"):
+            build([{"table": {**TABLE, "unknown_color": "990000"}}])
 
 
 class WordReviewTests(unittest.TestCase):

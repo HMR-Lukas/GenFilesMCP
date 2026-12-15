@@ -43,7 +43,7 @@ def main():
         "table_width_cm": round(sum(c.width.cm for c in doc.tables[0].columns), 2),
         "direct_cell_text": doc.tables[0].cell(1, 1).text,
     }
-    for key, value in [("column_widths_cm", [12, 12]), ("header_color", "990000")]:
+    for key, value in [("column_widths_cm", [12, 12]), ("unknown_color", "990000")]:
         data = body.model_dump(exclude_none=True)
         table = data["document_elements"][-1]["table"]
         table.pop("column_weights")

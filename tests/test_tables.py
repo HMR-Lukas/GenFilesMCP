@@ -65,6 +65,10 @@ class TableTests(unittest.TestCase):
         table = Document(build(dict(caption="Preise"))).tables[0]
         self.assertTrue(table.autofit)
         self.assertEqual(table.style.name, "Light List Accent 1")
+        for row in table.rows:
+            self.assertTrue(row._tr.xpath("./w:trPr/w:cantSplit"))
+        split = Document(build(dict(allow_row_split=True))).tables[0]
+        self.assertFalse(split._tbl.xpath(".//w:cantSplit"))
         self.assertEqual(table.cell(1, 1).text, DATA["table_rows"][0][1])
 
     def test_weights_and_format(self):

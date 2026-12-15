@@ -1,0 +1,6 @@
+designs/
+.git/
+.venv/
+.env
+output/
+**/__pycache__/
