@@ -1,0 +1,160 @@
+import os
+from io import BytesIO
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from fastmcp import Client
+from openpyxl import load_workbook
+from pptx import Presentation
+from pydantic import ValidationError
+
+import server
+from utils import design_library as library
+from utils.file_limits import check_office
+from utils.download_file import download_file
+from utils.pydantic_models_endpoints import GenerateExcelRequest, GeneratePowerPointRequest
+from utils.upload_file import upload_file
+
+
+class ToolTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.headers = self.enterContext(patch("server.get_http_headers", return_value={"authorization": "Bearer test"}))
+        self.identity = self.enterContext(patch("utils.request_guard.get_user_id", return_value="alice"))
+        self.enterContext(patch("utils.office_export.get_user_id", return_value="alice"))
+        self.enterContext(patch("utils.office_export.create_knowledge"))
+        self.upload = self.enterContext(patch("utils.office_export.upload_file", return_value=('{"file_path_download":"ok"}', {})))
+        self.client = await self.enterAsyncContext(Client(server.mcp))
+
+    async def test_protocol(self):
+        tools = {t.name: t for t in await self.client.list_tools()}
+        self.assertIn("generate_word_structured", tools)
+        self.assertNotIn("generate_word", tools)
+        for t in tools.values():
+            self.assertNotIn("python_script", str(t.inputSchema))
+        for tool in ("generate_excel", "generate_powerpoint", "generate_markdown", "generate_word_structured"):
+            result = await self.client.call_tool(tool, {"body": {"file_name": "A", "python_script": "unused"}},
+                                                 raise_on_error=False)
+            self.assertTrue(result.is_error)
+        self.upload.assert_not_called()
+
+    async def test_invalid_session(self):
+        self.identity.return_value = None
+        for headers in ({}, {"authorization": "Bearer expired"}):
+            self.headers.return_value = headers
+            result = await self.client.call_tool("generate_markdown", {"body": {"file_name": "x", "content": "text"}},
+                                                 raise_on_error=False)
+            self.assertTrue(result.is_error)
+        self.upload.assert_not_called()
+
+    async def render(self, name, **values):
+        await self.client.call_tool("generate_" + name, {"body": {"file_name": "Test", **values}})
+        self.upload.assert_called_once()
+        data = self.upload.call_args.kwargs["file_data"]
+        self.upload.reset_mock()
+        return data
+
+    async def test_request_budget(self):
+        with patch("utils.request_guard.MAX_ARGUMENT_BYTES", 10):
+            result = await self.client.call_tool("generate_markdown",
+                {"body": {"file_name": "A", "content": "text"}}, raise_on_error=False)
+            self.assertTrue(result.is_error)
+            self.upload.assert_not_called()
+
+    async def test_real_documents(self):
+        md = await self.render("markdown", content="# Café\n")
+        self.assertEqual(md.read().decode(), "# Café\n")
+        doc = await self.render("word_structured", document_elements=[{"paragraph": {"text": "Test"}}])
+        check_office(doc, "docx")
+        xlsx = await self.render("excel", sheets=[
+            {"name": "Products", "headers": ["Item", "Price"], "rows": [["=1+1", 3.5]]},
+            {"name": "Notes", "headers": ["Notes"], "rows": []}])
+        book = load_workbook(xlsx)
+        self.assertEqual(book.sheetnames, ["Products", "Notes"])
+        self.assertEqual(book.active["A2"].data_type, "s")
+        self.assertEqual(book.active["B2"].value, 3.5)
+        pptx = await self.render("powerpoint", slides=[{"title": "Title"}, {"title": "Page", "bullets": ["A", "B"]}])
+        slides = Presentation(pptx).slides
+        self.assertEqual(slides[0].shapes.title.text, "Title")
+        self.assertEqual(slides[1].placeholders[1].text, "A\nB")
+
+    async def test_personal_quota_preview_and_account_boundary(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(library, "PERSONAL", root))
+        self.enterContext(patch.object(library, "_fetch", return_value=b"{}"))
+        self.enterContext(patch.object(library, "QUOTA", 2))
+        self.enterContext(patch.object(library, "_fonts", return_value={}))
+        await self.client.call_tool("save_design_asset", {"file_id": "test", "file_name": "a.json"})
+        result = await self.client.call_tool("save_design_asset", {"file_id": "test", "file_name": "b.json"},
+                                             raise_on_error=False)
+        self.assertTrue(result.is_error)
+
+        async def personal():
+            return (await self.client.call_tool("list_design_assets", {})).data["personal"]
+
+        data = await personal()
+        self.assertEqual(data["used_bytes"], 2)
+        args = {"asset_id": data["files"][0]["asset_id"]}
+        preview = (await self.client.call_tool("delete_design_asset", args)).data
+        self.assertFalse(preview["deleted"])
+        args["confirm"] = True
+        self.assertTrue((await self.client.call_tool("delete_design_asset", args, raise_on_error=False)).is_error)
+        args["preview_id"] = preview["preview_id"]
+        self.identity.return_value = "bob"
+        self.assertEqual((await personal())["files"], [])
+        self.assertTrue((await self.client.call_tool("delete_design_asset", args, raise_on_error=False)).is_error)
+        self.identity.return_value = "alice"
+        self.assertTrue((await self.client.call_tool("delete_design_asset", args)).data["deleted"])
+        self.assertEqual((await personal())["used_bytes"], 0)
+
+
+class LimitTests(unittest.TestCase):
+    def test_reject_insecure_image(self):
+        from utils.web_image import WebImageError, download_web_image
+        with self.assertRaises(WebImageError):
+            download_web_image("http://example.org/photo.png")
+
+    def test_bad_workbook(self):
+        sheet = {"name": "Notes", "headers": ["Name"], "rows": []}
+        for sheets in ([sheet, sheet], [{**sheet, "rows": [["A", "B"]]}]):
+            with self.assertRaises(ValidationError):
+                GenerateExcelRequest(file_name="Test", sheets=sheets)
+        with self.assertRaises(ValidationError):
+            GeneratePowerPointRequest(file_name="Test", slides=[])
+
+    def test_archive_budget(self):
+        buf = BytesIO()
+        with ZipFile(buf, "w") as archive:
+            archive.writestr("word/document.xml", b"test")
+        with patch("utils.file_limits.MAX_EXPANDED", 3), self.assertRaisesRegex(ValueError, "uncompressed"):
+            check_office(buf, "docx")
+        self.assertEqual(buf.tell(), 0)
+
+    @patch("utils.download_file.MAX_DOWNLOAD", 3)
+    @patch("utils.download_file.get")
+    def test_download_size(self, get):
+        response = get.return_value.__enter__.return_value
+        response.status_code = 200
+        response.iter_content.return_value = [b"ab", b"cd"]
+        self.assertIn("error", download_file("url", "token", "abc"))
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+
+    @patch("utils.upload_file.post")
+    def test_error_redaction(self, post):
+        post.return_value.status_code = 403
+        post.return_value.text = "private content"
+        with self.assertLogs("utils.upload_file", level="ERROR") as log:
+            result, _ = upload_file("url", "token", BytesIO(), "test", "md")
+        self.assertNotIn("private content", result + str(log.output))
+
+    @unittest.skipUnless(os.getenv("GENFILES_OFFLINE_PDF") == "1", "Docker worker")
+    def test_pdf_child_has_no_ip_sockets(self):
+        script = Path(__file__).resolve().parents[1] / "utils" / "offline_pdf.py"
+        code = ("import socket\nfor family in (socket.AF_INET, socket.AF_INET6):\n"
+                " try: socket.socket(family)\n except PermissionError: continue\n"
+                " raise AssertionError('Network enabled')")
+        subprocess.run(["/usr/bin/python3", "-I", str(script), "/usr/bin/python3", "-c", code],
+                       check=True, timeout=10)

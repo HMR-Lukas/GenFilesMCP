@@ -1,37 +1,31 @@
 from io import BytesIO
+
+from openpyxl import Workbook
+from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font, PatternFill
+
 from utils.office_export import publish_office
-from json import dumps
-from utils.logger import get_logger
 
-logger = get_logger(__name__)
 
-def generate_excel(python_script, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original"):
-    """
-    Generate an Excel file using an AI-generated Python script.
-
-    Returns:
-        dict: Contains 'file_path_download' with a markdown hyperlink for downloading the generated Excel file.
-    """
-    try:
-        buffer = BytesIO()
-        buffer.name = f'{file_name}.xlsx'
-        context = {"xlsx_buffer": buffer}
-        try:
-            exec(python_script, context)
-        except Exception as exec_e:
-            return {"error": {"message": f"=> Error executing script: {str(exec_e)}"}}
-
-        return publish_office(buffer, "xlsx", file_name, request, URL,
-                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format)
-
-    except Exception as e:
-        logger.error("=> An unknown error occurred during .XLSX document generation.")
-        return dumps(
-            {
-                "error": {
-                    "message": str(e)
-                }
-            }, 
-            indent=4, 
-            ensure_ascii=False
-        )
+def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_name, output_format="original"):
+    book = Workbook()
+    book.remove(book.active)
+    for spec in sheets:
+        sheet = book.create_sheet(spec.name)
+        sheet.freeze_panes = "A2"
+        widths = [10] * len(spec.headers)
+        for row, values in enumerate([spec.headers, *spec.rows], 1):
+            for col, value in enumerate(values, 1):
+                cell = sheet.cell(row, col, value)
+                if isinstance(value, str):
+                    cell.data_type = "s"
+                if row == 1:
+                    cell.fill = PatternFill("solid", fgColor="185D61")
+                    cell.font = Font(color="FFFFFF", bold=True)
+                widths[col-1] = min(60, max(widths[col-1], len(str(value)) + 3))
+        for col, width in enumerate(widths, 1):
+            sheet.column_dimensions[get_column_letter(col)].width = width
+    buffer = BytesIO()
+    book.save(buffer)
+    buffer.seek(0)
+    return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name, output_format)

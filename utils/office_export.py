@@ -1,40 +1,42 @@
 """Publish editable Office files and PDF exports to Open WebUI."""
 
 import json
+import os
 import shutil
 import subprocess
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import BadZipFile, ZipFile
+from threading import BoundedSemaphore
 
 from utils.authorization import _get_bearer_token
 from utils.design_library import font_environment
 from utils.download_file import download_file
 from utils.get_user_id import get_user_id
+from utils.request_guard import current_owner
+from utils.file_limits import PARTS, check_office
 from utils.knowledge import create_knowledge
 from utils.logger import get_logger
 from utils.upload_file import upload_file
 from utils.word_pdf import prepare_word_pdf
 
 logger = get_logger(__name__)
-PARTS = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
+_conversion = BoundedSemaphore(1)
 
 
 def convert_to_pdf(source: BytesIO, extension: str, user_id=None) -> BytesIO:
     if extension not in PARTS:
         raise ValueError("PDF export supports DOCX, XLSX and PPTX files.")
+    if not _conversion.acquire(timeout=30):
+        raise RuntimeError("PDF converter busy. Retry later.")
     try:
-        with ZipFile(source) as archive:
-            if PARTS[extension] not in archive.namelist():
-                raise ValueError("The Office file does not match its extension.")
-            if any(name.lower().endswith("vbaproject.bin") for name in archive.namelist()):
-                raise ValueError("Macro-enabled files are not supported.")
-    except BadZipFile:
-        raise ValueError("Provide a valid, unencrypted Office file.") from None
+        check_office(source, extension)
+        return _convert(source, extension, user_id)
     finally:
-        source.seek(0)
+        _conversion.release()
 
+
+def _convert(source, extension, user_id):
     binary = shutil.which("libreoffice") or shutil.which("soffice")
     if not binary:
         raise RuntimeError("PDF export requires LibreOffice on the server PATH.")
@@ -43,14 +45,20 @@ def convert_to_pdf(source: BytesIO, extension: str, user_id=None) -> BytesIO:
         document = root / f"source.{extension}"
         prepared = prepare_word_pdf(source) if extension == "docx" else source
         document.write_bytes(prepared.getvalue())
+        prefix = []
+        env = font_environment(root, user_id)
+        if os.getenv("GENFILES_OFFLINE_PDF") == "1":
+            prefix = ["/usr/bin/python3", "-I", str(Path(__file__).with_name("offline_pdf.py"))]
+            env = {"HOME": directory, "TMPDIR": directory, "PATH": os.defpath,
+                   "LANG": "C.UTF-8", "FONTCONFIG_FILE": env["FONTCONFIG_FILE"]}
         # A separate profile prevents concurrent conversions sharing a running instance.
         try:
             subprocess.run(
-                [binary, f"-env:UserInstallation={(root / 'profile').as_uri()}",
+                prefix + [binary, f"-env:UserInstallation={(root / 'profile').as_uri()}",
                  "--headless", "--norestore", "--convert-to", "pdf",
                  "--outdir", directory, str(document)],
-                check=True, timeout=90, capture_output=True,
-                env=font_environment(root, user_id),
+                check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                env=env,
             )
         except subprocess.TimeoutExpired:
             raise RuntimeError("PDF export timed out after 90 seconds.") from None
@@ -67,7 +75,7 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
                    output_format="original"):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
-    user_id = get_user_id(url, token)
+    user_id = current_owner.get() or get_user_id(url, token)
     if not user_id:
         return json.dumps({"error": {"message": "Error obtaining user id from token"}})
 

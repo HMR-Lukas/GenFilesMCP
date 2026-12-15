@@ -11,6 +11,7 @@ from utils.design_library import load_design
 from utils.word_layout import (add_contents, apply_format, bookmark_heading, configure_bands,
                                configure_page, configure_styles, format_font, import_bands,
                                import_design, text_width)
+from utils.file_limits import MAX_DOWNLOAD, check_image, check_office
 from utils.download_file import download_file
 from utils.web_image import download_web_image
 from utils.authorization import _get_bearer_token
@@ -49,6 +50,10 @@ def _image(doc, item, request, url, columns, logo=False):
              download_file(url, _get_bearer_token(request), item["id"]))
     if isinstance(image, dict):
         raise ValueError(image["error"]["message"])
+    check_image(image)
+    embedded = sum(len(part.blob) for part in doc.part.package.image_parts)
+    if embedded + len(image.getbuffer()) > MAX_DOWNLOAD:
+        raise ValueError("Embedded images exceed 32 MiB for this document.")
     w, h = img_dimensions(image, body_columns=columns)
     section = doc.sections[-1]
     max_height = section.page_height.cm - section.top_margin.cm - section.bottom_margin.cm
@@ -120,6 +125,7 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
         if isinstance(source, dict):
             raise ValueError(source["error"]["message"])
     if source is not None:
+        check_office(source, 'docx')
         reference = import_design(doc, source)
         reference_cols = reference.sections[-1]._sectPr.find(qn("w:cols"))
         if columns is None and reference_cols is not None:

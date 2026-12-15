@@ -10,7 +10,9 @@
 
 [Manage reusable templates, uploaded fonts and Google Fonts](docs/design-library.md)
 
-GenFiles is an MCP Server that generates PowerPoint, Excel, Word, or Markdown files from user requests and chat context. This server executes Python templates or structured document builders to produce files, uploads them to an Open Web UI (OWUI) endpoint, and can persist them in Open WebUI knowledge collections depending on the selected transport and configuration. Additionally, it supports analyzing and reviewing existing Word documents by extracting their structure and adding comments for corrections, grammar suggestions, or idea enhancements.
+GenFiles is an MCP Server that generates PowerPoint, Excel, Word, or Markdown files from user requests and chat context. This server renders structured Office data and Markdown text, uploads them to an Open Web UI (OWUI) endpoint, and can persist them in Open WebUI knowledge collections depending on the selected transport and configuration. Additionally, it supports analyzing and reviewing existing Word documents by extracting their structure and adding comments for corrections, grammar suggestions, or idea enhancements.
+
+[Structured generation, access controls and resource limits](docs/safe-operation.md)
 
 ## Table of Contents
 
@@ -69,7 +71,7 @@ docker run -d --restart unless-stopped -p 8016:8016 -e OWUI_URL="http://host.doc
 | `KNOWLEDGE_COLLECTION_NAME`  | Name of the Open WebUI knowledge collection used for generated and reviewed files when `ENABLE_CREATE_KNOWLEDGE=true`. | `My Generated Files`                    |
 | `REVIEWER_AI_ASSISTANT_NAME` | Author name used inside Word comments created by `review_docx`.             | `GenFilesMCP`                           |
 | `ENABLE_CREATE_KNOWLEDGE`    | Controls whether generated or reviewed files are attached to Open WebUI knowledge collections. In direct `streamable-http` mode this is optional. In `stdio` through MCPO it must be `true`. | `false`                                 |
-| `ENABLE_WORD_ELEMENT_FILLING`| Experimental DOCX mode. `false` keeps the code-generation flow; `true` switches to the structured element-based builder. | `false`                                 |
+| DESIGN_QUOTA_MIB | Personal design storage per verified account in MiB. | 128 |
 
 For more detailed installation instructions, see the [Installation Guide](docs/installation.md).
 
@@ -83,7 +85,6 @@ For more detailed installation instructions, see the [Installation Guide](docs/i
 
 #### DOCX Files 📝
 
-- **Code-based generation**: The LLM writes Python code to generate the document.
 - **Template-based generation**: The LLM defines the structure, and the backend builds the document (best results with Claude Haiku 4.5 and Kimi K2.5, 5.0/5).
 
 <p align="center">

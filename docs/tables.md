@@ -1,6 +1,6 @@
 # Create editable Word tables
 
-Use `generate_word_structured` to create tables you can edit in Word. To enable it, set `ENABLE_WORD_ELEMENT_FILLING=true` on the GenFiles server and restart it. The [development setup](#local-development-with-docker-compose) below already enables this option.
+Use `generate_word_structured` to create tables you can edit in Word.
 
 ## Try it in Open WebUI
 

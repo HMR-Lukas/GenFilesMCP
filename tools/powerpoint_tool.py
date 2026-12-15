@@ -1,37 +1,22 @@
 from io import BytesIO
+
+from pptx import Presentation
+from pptx.util import Inches
+
 from utils.office_export import publish_office
-from json import dumps
-from utils.logger import get_logger
 
-logger = get_logger(__name__)
 
-def generate_powerpoint(python_script, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original"):
-    """
-    Generate a PowerPoint file using an AI-generated Python script.
-
-    Returns:
-        dict: Contains 'file_path_download' with a markdown hyperlink for downloading the generated PowerPoint file.
-    """
-    try:
-        buffer = BytesIO()
-        buffer.name = f'{file_name}.pptx'
-        context = {"pptx_buffer": buffer}
-        try:
-            exec(python_script, context)
-        except Exception as exec_e:
-            return {"error": {"message": f"Error executing script: {str(exec_e)}"}}
-
-        return publish_office(buffer, "pptx", file_name, request, URL,
-                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format)
-
-    except Exception as e:
-        logger.error("=> An unknown error occurred during .PPTX document generation.")
-        return dumps(
-            {
-                "error": {
-                    "message": str(e)
-                }
-            }, 
-            indent=4, 
-            ensure_ascii=False
-        )
+def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name, output_format="original"):
+    deck = Presentation()
+    deck.slide_width = Inches(13.333)
+    for spec in slides:
+        slide = deck.slides.add_slide(deck.slide_layouts[1 if spec.bullets else 0])
+        for shape in slide.placeholders:
+            shape.width = deck.slide_width - 2 * shape.left
+        slide.shapes.title.text = spec.title
+        if spec.bullets:
+            slide.placeholders[1].text = "\n".join(spec.bullets)
+    buffer = BytesIO()
+    deck.save(buffer)
+    buffer.seek(0)
+    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name, output_format)

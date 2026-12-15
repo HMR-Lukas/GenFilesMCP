@@ -136,15 +136,15 @@ class Image(BaseModel):
     width_cm: float | None = Field(None, gt=0, le=42)
     alignment: Alignment = "center"
     id: str | None = Field(None, pattern=r"^[\w-]+$", description="Uploaded Open WebUI image ID from chat_context.")
-    url: str | None = Field(None, min_length=1, description="Direct public HTTP(S) image URL supplied by the user.")
+    url: str | None = Field(None, min_length=1, description="Direct public HTTPS image URL supplied by the user.")
     caption: str = Field("", description="Optional caption below the image.")
 
     @model_validator(mode="after")
     def validate_source(self):
         if (self.id is None) == (self.url is None):
             raise ValueError("Provide exactly one image source, either id or url.")
-        if self.url and not self.url.lower().startswith(("https://", "http://")):
-            raise ValueError("An image URL must start with https:// or http://.")
+        if self.url and not self.url.lower().startswith("https://"):
+            raise ValueError("An image URL must start with https://.")
         return self
     
 class Cover(BaseModel):
@@ -221,5 +221,3 @@ class DocumentElement(BaseModel):
 
 
 logger.info("=> Pydantic argument models loaded successfully.")
-
-

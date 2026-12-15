@@ -6,8 +6,8 @@
 ## Features
 - **File Generation**: Creates files in multiple formats (PowerPoint, Excel, Word, Markdown) from user requests.
 - **MCP Server**: Exposes tools via the Model Context Protocol for seamless integration with LLMs.
-- **MCPO Support**: Can run behind [mcpo](https://github.com/open-webui/mcpo), allowing teams to reuse an existing MCPO deployment instead of running GenFilesMCP as another standalone container or web app.
-- **Python Templates**: Uses customizable Python templates to generate files with specific structures.
+- **MCPO Support**: Can run behind [mcpo](https://github.com/open-webui/mcpo), using one service identity. Use HTTP with session tokens for separate accounts.
+- [Structured generation](safe-operation.md) accepts Office data or Markdown content.
 - **OWUI Integration**: Automatically uploads generated files to Open Web UI's file API (`/api/v1/files/`) and uses the knowledge APIs (`/api/v1/knowledge/search`, `/api/v1/knowledge/create`, `/api/v1/knowledge/{id}/file/add`) when knowledge persistence is enabled.
 - **Document Review**: Analyzes existing Word documents and adds structured comments for corrections, grammar suggestions, or idea enhancements.
 - **Image Embedding**: Supports embedding images from chat uploads directly into generated Word documents.

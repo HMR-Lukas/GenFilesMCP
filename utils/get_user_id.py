@@ -34,7 +34,7 @@ def get_user_id(url: str, token: str) -> str | None:
     }
 
     try:
-        resp = get(endpoint, headers=headers, timeout=10)
+        resp = get(endpoint, headers=headers, timeout=10, allow_redirects=False)
     except Exception: 
         logger.error("=> Error retrieving user id.")
         return None

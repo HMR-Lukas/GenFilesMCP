@@ -1,4 +1,5 @@
 import time
+import re
 
 from utils.logger import get_logger
 from requests import Timeout, post, get
@@ -21,6 +22,9 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
               Format: "[Download {filename}.{file_type}](/api/v1/files/{id}/content)"
               On error: {"error": {"message": "error description"}}
     """
+    if len(file_data.getbuffer()) > 32 * 1024 * 1024:
+        raise ValueError("Output exceeds 32 MiB.")
+    filename = re.sub(r"[<>:/\\|?*\x00-\x1f\[\]\x60]", "_", filename)[:180]
     # MIME type mapping
     mime_types = {
         'pdf': 'application/pdf',
@@ -49,16 +53,18 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
     params={"process": "true", "process_in_background": "false"}
 
     # Make the POST request to upload the file
-    response = post(url, headers=headers, files=files, params=params, timeout=60)
+    response = post(url, headers=headers, files=files, params=params, timeout=60, allow_redirects=False)
     # response = post(url, headers=headers, files=files, timeout=30)
 
     if response.status_code != 200:
-       logger.error(f"=> Error uploading generated file: {response.status_code}, {response.text}")
-       return dumps({"error":{"message": f'Error uploading file: {response.status_code}, {response.text}'}}), response
+       logger.error(f"=> Error uploading generated file: {response.status_code}")
+       return dumps({"error":{"message": f'Error uploading file: {response.status_code}'}}), response
     elif response.status_code == 200:
 
         file_data = response.json()
         file_id = file_data['id']
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", file_id):
+            raise ValueError("Invalid Open WebUI file ID.")
         logger.info(f"=> File uploaded with ID: {file_id}")
 
         logger.info("=> Waiting for file processing...")
@@ -69,7 +75,7 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
                 try:
                     status_response = get(
                         f'{url}{file_id}/process/status',
-                        headers=headers, timeout=(5, 15)
+                        headers=headers, timeout=(5, 15), allow_redirects=False
                     )
                 except Timeout:
                     raise TimeoutError("File uploaded, but Open WebUI processing status timed out.") from None
@@ -83,7 +89,7 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
                     logger.info(f"=> File processing completed! file id: {file_id}")
                     break
                 elif status == 'failed':
-                    raise Exception(f"Processing failed: {status_data.get('error')}")
+                    raise RuntimeError("Open WebUI file processing failed.")
                 
                 time.sleep(2)  # Poll every 2 seconds
         else:

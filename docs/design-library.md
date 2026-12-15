@@ -9,7 +9,7 @@ With Docker Compose, put files in these folders next to `docker-compose.yml`.
 | [designs/templates](../designs/templates/) | Word design references (.docx) or layout settings (.json) | Exact filename in `layout.template_name` |
 | [designs/fonts](../designs/fonts/) | TrueType (.ttf) or OpenType (.otf) | Internal family name in `layout.font_name` or `layout.heading_font` |
 
-For production set `ENABLE_WORD_ELEMENT_FILLING=true` in the Compose project's `.env` to enable structured Word generation. The development override already enables it. To keep designs outside the checkout, set `GENFILES_DESIGN_DIR` to an absolute host directory containing `templates` and `fonts`. For example, on Windows use `GENFILES_DESIGN_DIR=C:/GenFiles/designs`. Apply configuration changes with `docker compose up -d --build` using your usual Compose files.
+To keep designs outside the checkout, set `GENFILES_DESIGN_DIR` to an absolute host directory containing `templates` and `fonts`. For example, on Windows use `GENFILES_DESIGN_DIR=C:/GenFiles/designs`. Apply configuration changes with `docker compose up -d --build` using your usual Compose files.
 
 The container reads the shared folders through a read-only mount. Add or replace files on the host without rebuilding. Keep templates directly in `templates` and use short, plain filenames such as `Brand 2026.docx`. Copy [Coffee.json](../designs/templates/Coffee.json) to a new name before editing. The sample is tracked by Git. Other files in these two folders are ignored by default.
 
@@ -17,13 +17,19 @@ Call `list_design_assets` to see filenames, presets, available PDF font families
 
 ## Personal library
 
-Use streamable HTTP with the caller's Open WebUI authorization header. A server-wide OWUI_API_KEY or stdio connection supports shared assets only. Personal assets belong to the verified account, across chats. A personal template with the same filename takes precedence over a shared one.
+Use streamable HTTP with the caller's Open WebUI authorization header. HTTP requires a user session. Single-user stdio supports shared assets only. Personal assets belong to the verified account, across chats. A personal template with the same filename takes precedence over a shared one.
 
 Ask the assistant to save a trusted chat attachment. The assistant looks up the file with `chat_context` and calls `save_design_asset` with `file_id` and `file_name`. The limit is 16 MiB per file. Existing files are preserved. Use a new filename for a revision. If your Open WebUI configuration blocks font uploads, use the shared folder.
 
 To install a [Google Fonts](https://developers.google.com/fonts/docs/css2) family, call `save_design_asset` with only `{"google_font":"Open Sans"}`. The server requests regular, bold, italic and bold italic, falling back to fewer styles if necessary. It accepts compatible TTF responses from fonts.gstatic.com. If a family is unavailable, supply the individual TTF or OTF files. Google receives the family query. Document text and Open WebUI credentials stay out of these requests. Saved fonts work offline for subsequent exports. Check the font license for your intended use.
 
-The Compose volume `design-library` at `/home/app/.genfiles` stores personal files, including the complete uploaded DOCX. Back up this volume alongside the shared directory. Removing the volume with `docker compose down -v` erases personal assets. Use blank reference documents without confidential material. Account filtering applies to the library tools and PDF conversion. Deploy separate instances for mutually untrusted users because the existing Python generation tools can run code with the server's filesystem permissions.
+The Compose volume `design-library` at `/home/app/.genfiles` stores personal files, including the complete uploaded DOCX. Back up this volume alongside the shared directory. Removing the volume with `docker compose down -v` erases personal assets. Use blank reference documents without confidential material. Account filtering applies to the library tools and PDF conversion.
+
+### Personal inventory and deletion
+
+Ask the assistant to show your personal files and storage usage. The default limit per account is 128 MiB and 256 files. Set DESIGN_QUOTA_MIB in the Compose environment to change the byte budget. Each font face counts as one file. Existing files are retained if you lower the quota.
+
+Use the asset_id from personal.files with delete_design_asset to preview a single deletion. Confirm the filename with the user, then send the same asset_id, the returned preview_id and confirm=true within five minutes. This removes the personal copy only. A preview is scoped to one account and file version. Configure client-side tool approval for deletion because an MCP parameter cannot prove human consent. Removing a font can change future PDF layout.
 
 ### Download security
 

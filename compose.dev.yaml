@@ -1,7 +1,5 @@
 services:
   genfiles-mcp:
-    environment:
-      ENABLE_WORD_ELEMENT_FILLING: "true"
     volumes:
       - ./server.py:/app/server.py:ro
       - ./src:/app/src:ro

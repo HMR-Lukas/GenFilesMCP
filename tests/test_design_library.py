@@ -65,6 +65,14 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             library.save_asset(self.request, "", google_font="https://invalid.example")
 
+    def test_template_scopes(self):
+        (self.shared / "templates" / "Brand.json").write_bytes(b"{}")
+        self.upload("Brand.json", b"{}")
+        self.upload("Private.json", b"{}")
+        result = library.list_assets("one")
+        self.assertEqual(result["shared_templates"], ["Brand.json"])
+        self.assertEqual([item["name"] for item in result["personal"]["files"]], ["Brand.json", "Private.json"])
+
     def test_repeat_upload_does_not_replace_a_design(self):
         self.upload("a.json", b"{}")
         self.upload("a.json", b"{}")

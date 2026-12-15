@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Validate downloaded fonts before exposing them to fontconfig or LibreOffice.
-RUN apt-get update && apt-get install -y --no-install-recommends opentype-sanitizer \
+RUN apt-get update && apt-get install -y --no-install-recommends opentype-sanitizer python3-seccomp \
     && rm -rf /var/lib/apt/lists/*
 
 # Set the working directory inside the container
@@ -51,10 +51,11 @@ RUN groupadd -r app \
 
 # Set HOME and switch to the unprivileged user for runtime
 ENV HOME=/home/app
+ENV GENFILES_OFFLINE_PDF=1 PYTHONDONTWRITEBYTECODE=1 XDG_CACHE_HOME=/tmp/cache
 USER app
 
 # Expose the API port
 # EXPOSE 8000
 
 # Set the default command to run the server script (which respects the PORT env var)
-CMD ["uv", "run", "server.py"]
+CMD ["/app/.venv/bin/python", "server.py"]

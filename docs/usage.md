@@ -56,21 +56,19 @@ The Docker image includes LibreOffice. Outside Docker, install LibreOffice with 
 
 ### Example 1: Generating a DOCX file
 
-> **Word generation modes:** `ENABLE_WORD_ELEMENT_FILLING=false` is the default mode. In this mode the LLM writes Python code and the backend executes it to generate the DOCX. This default mode supports images uploaded in the chat. `ENABLE_WORD_ELEMENT_FILLING=true` is an experimental structured mode where the model decides the logical order of document elements and their content while the backend builds the DOCX from a template instead of executing generated code. This experimental mode aims to replace code generation over time, but not all models perform well yet. The `Results Summary 📊` benchmark below gives a practical idea of which tested models performed best in this mode.
-
-This alpha version includes both DOCX generation approaches. The examples below show the kind of output GenFilesMCP can produce in practice.
+GenFiles uses structured generation for all Office files. See [supported formats and limits](safe-operation.md).
 
 <p align="center">
   <img src="../img/NewDocxGen.png" alt="Generating DOCX Example" />
 </p>
 
-Both Word modes embed chat uploads and public web images directly in the DOCX so they remain visible offline.
+Word documents embed chat uploads and public web images directly in the DOCX so they remain visible offline.
 
 #### Embed a web image
 
 > Create a Word document introducing Python. Embed https://www.python.org/static/community_logos/python-logo.png below the heading and add the caption “Python logo”.
 
-Use a direct HTTP or HTTPS link on the default port. The server follows up to three redirects and accepts PNG, JPEG, GIF, WebP and BMP files up to 10 MiB and 25 megapixels each. Animated images use the first frame. Links to HTML pages, private networks or sites requiring a login will fail. The server sends no Open WebUI credentials to the image host.
+Use a direct HTTPS link on the default port. The server follows up to three redirects and accepts PNG, JPEG, GIF, WebP and BMP files up to 10 MiB and 25 megapixels each. Animated images use the first frame. Links to HTML pages, private networks or sites requiring a login will fail. The server sends no Open WebUI credentials to the image host.
 
 In `generate_word_structured`, provide exactly one source per image. A URL needs no upload or `chat_context` call.
 
@@ -78,7 +76,7 @@ In `generate_word_structured`, provide exactly one source per image. A URL needs
 {"type":"Image","image":{"url":"https://www.python.org/static/community_logos/python-logo.png","caption":"Python logo"}}
 ```
 
-For chat uploads use `{"image":{"id":"uploaded-file-id"}}`. In script mode, pass URLs and upload IDs together in `images_list` in the order the script expects.
+For chat uploads use `{"image":{"id":"uploaded-file-id"}}`.
 
 <p align="center">
   <img src="../img/new_docx_example.png" alt="Generating DOCX Example" />
@@ -163,34 +161,11 @@ Criteria (brief):
 
 ### Example 2: Generating a XLSX file
 
-
-<p align="center">
-  <img src="../img/excel1.png" alt="Generating XLSX Example 1" />
-</p>
-
-Open the generated file in Excel:
-
-<p align="center">
-  <img src="../img/excel2.png" alt="Generating XLSX Example 2" />
-</p>
-
-> **Example files**: You can find example XLSX files in the `example` folder.
+> Create a workbook with two sheets for coffee and tea. Include item, quantity and unit price. Use numbers for prices and return the spreadsheet and PDF.
 
 ### Example 3: Generating a PPTX file
 
-In this example, another MCP server was used for web research and GenFiles MCP Server was used to generate a PowerPoint presentation:
-
-<p align="center">
-  <img src="../img/powerpoint1.png" alt="Generating PPTX Example 1" />
-</p>
-
-Open the generated file in PowerPoint:
-
-<p align="center">
-  <img src="../img/powerpoint2.png" alt="Generating PPTX Example 2" />
-</p>
-
-> **Example files**: You can find example PPTX files in the `example` folder.
+> Create a title slide and three slides with short bullet points on coffee roasting. Return the editable presentation.
 
 ### Example 4: Reviewing a DOCX file with comments
 

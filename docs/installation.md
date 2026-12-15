@@ -172,7 +172,7 @@ docker compose up -d
 - In direct `streamable-http` mode, knowledge collections are optional. `ENABLE_CREATE_KNOWLEDGE=false` is supported.
 - If `ENABLE_CREATE_KNOWLEDGE=false`, `KNOWLEDGE_COLLECTION_NAME` is ignored.
 - Users who should access knowledge collections in direct `streamable-http` mode must have `Workspace Permissions -> Knowledge Access` enabled through default permissions or the relevant Open WebUI group.
-- `OWUI_API_KEY` is not needed in direct `streamable-http` mode.
+- `OWUI_API_KEY` must be unset in direct `streamable-http` mode.
 
 ### MCP Server Configuration in Open Web UI
 
@@ -267,7 +267,6 @@ This mode is mainly intended for multi-user environments. If you are the only us
 - `OWUI_API_KEY` is used only in `stdio` through MCPO.
 - `ENABLE_CREATE_KNOWLEDGE` must be `true`.
 - One MCPO server entry is needed per target group or target shared collection.
-- If you want to test the experimental structured Word mode, add `ENABLE_WORD_ELEMENT_FILLING=true` to the selected entry.
 
 Example `config.json`:
 
@@ -367,7 +366,7 @@ The MCP Server requires the following environment variables:
 | `KNOWLEDGE_COLLECTION_NAME` | Name of the Open WebUI knowledge collection used for generated and reviewed files when `ENABLE_CREATE_KNOWLEDGE=true`. | `My Generated Files` |
 | `REVIEWER_AI_ASSISTANT_NAME` | Author name used inside Word comments created by `review_docx`. | `GenFilesMCP` |
 | `ENABLE_CREATE_KNOWLEDGE` | Controls whether generated or reviewed files are attached to Open WebUI knowledge collections. In direct `streamable-http` mode this is optional. In `stdio` through MCPO it must be `true`. | `false` |
-| `ENABLE_WORD_ELEMENT_FILLING` | Experimental DOCX mode. `false` keeps the code-generation flow; `true` switches to the structured element-based builder. | `false` |
+| DESIGN_QUOTA_MIB | Personal design storage per verified account in MiB. | 128 |
 
 ### Knowledge Base and Permissions
 

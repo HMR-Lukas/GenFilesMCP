@@ -7,11 +7,20 @@ services:
     # currently you need to build for ARM
 #    image: ghcr.io/baronco/genfilesmcp:latest
     container_name: gen_files_mcp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1536m
+    cpus: 2.0
+    pids_limit: 192
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,mode=1777
     volumes:
       - ${GENFILES_DESIGN_DIR:-./designs}:/app/designs:ro
       - design-library:/home/app/.genfiles
     environment:
-      - ENABLE_WORD_ELEMENT_FILLING=${ENABLE_WORD_ELEMENT_FILLING:-false}
+      - DESIGN_QUOTA_MIB=${DESIGN_QUOTA_MIB:-128}
       - ENABLE_CREATE_KNOWLEDGE=false    # true/false
       - KNOWLEDGE_COLLECTION_NAME=My Generated Files  # base name for generated files knowledge collections
       - OWUI_URL=http://open-webui:8080  # default name and port for OWUI with docker: http://open-webui:8080

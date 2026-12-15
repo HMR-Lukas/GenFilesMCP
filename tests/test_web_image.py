@@ -8,7 +8,6 @@ from PIL import Image
 from pydantic import ValidationError
 from urllib3 import HTTPResponse
 
-from tools.docx_tool import generate_word
 from utils.document_builder import build_docx_from_dict
 from utils.pydantic_models_arguments import DocumentElement
 from utils.web_image import WebImageError, download_web_image
@@ -82,12 +81,3 @@ class WebImageTests(unittest.TestCase):
             status=200, body=picture(), preload_content=False)
         with self.assertRaisesRegex(WebImageError, "download limit"):
             download_web_image(URL)
-
-    def test_script_mode_preserves_source_order(self):
-        with patch("tools.docx_tool.download_web_image", return_value=picture("JPEG")), \
-             patch("tools.docx_tool.download_file", return_value=picture()), \
-             patch("utils.office_export.get_user_id", return_value="user"), \
-             patch("utils.office_export.upload_file", return_value=({"ok": True}, {})):
-            script = "assert images[0].read(2) == b'\\xff\\xd8' and images[1].read(4) == b'\\x89PNG'"
-            result = generate_word(script, "demo", [URL, "abc"], {}, "owui", False, "")
-            self.assertEqual(result, {"ok": True})

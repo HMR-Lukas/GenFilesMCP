@@ -1,25 +1,23 @@
 # Native libraries
 from json import dumps
 from os import getenv
-from typing import Annotated, Literal, List, Tuple, Union, Any
+from typing import Annotated
 from pydantic import Field
 
 # Third-party libraries
-from fastmcp import FastMCP,  Context
+from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_headers
-import uvicorn
 
 # Utilities
 from utils.office_export import export_uploaded_pdf
-from utils.design_library import list_assets, save_asset, session_owner
+from utils.design_library import list_assets, save_asset, session_owner, delete_asset
 from utils.logger import configure_logging, get_logger
 configure_logging()
 from utils.load_md_templates import load_md_templates
-from utils.register_tools import register_word_tool
-from utils.argument_descriptions import SERVER_BANNER, MCP_SERVER_NAME, SERVER_VERSION, ARGUMENT_DESCRIPTIONS
+from utils.request_guard import RequestGuard
+from utils.argument_descriptions import SERVER_BANNER, MCP_SERVER_NAME
 from utils.generate_word_template_body_check import generate_word_template_body_check
 from utils.pydantic_models_endpoints import (
-    OutputFormat,
     GeneratePowerPointRequest,
     GenerateExcelRequest,
     GenerateMarkdownRequest,
@@ -35,18 +33,17 @@ from tools.powerpoint_tool import generate_powerpoint as _generate_powerpoint
 from tools.excel_tool import generate_excel as _generate_excel
 from tools.markdown_tool import generate_markdown as _generate_markdown
 from tools.docx_tool import full_context_docx as _full_context_docx, review_docx as _review_docx, generate_word_from_template as _generate_word_from_template
-from tools.docx_tool import generate_word as _generate_word
+
 from tools.docx_tool import edit_docx as _edit_docx
 # Parameters
-ENABLE_WORD_ELEMENT_FILLING = getenv('ENABLE_WORD_ELEMENT_FILLING', 'false').lower() == 'true' 
 OWUI_URL = getenv('OWUI_URL', 'http://localhost:8080')
 PORT = int(getenv('PORT', '8000'))
 MCP_TRANSPORT = getenv('MCP_TRANSPORT', 'streamable-http').strip().lower()
 OWUI_API_KEY = (getenv('OWUI_API_KEY') or '').strip() or None
 REVIEWER_AI_ASSISTANT_NAME = getenv('REVIEWER_AI_ASSISTANT_NAME', 'GenFilesMCP')
 KNOWLEDGE_COLLECTION_NAME = getenv('KNOWLEDGE_COLLECTION_NAME', 'My Generated Files').strip()
-POWERPOINT_TEMPLATE, EXCEL_TEMPLATE, WORD_TEMPLATE, MARKDOWN_TEMPLATE, MCP_INSTRUCTIONS = load_md_templates(ENABLE_WORD_ELEMENT_FILLING)
-ENABLE_CREATE_KNOWLEDGE = getenv('ENABLE_CREATE_KNOWLEDGE', 'true').lower() == 'true'
+POWERPOINT_TEMPLATE, EXCEL_TEMPLATE, WORD_TEMPLATE, MARKDOWN_TEMPLATE, MCP_INSTRUCTIONS = load_md_templates()
+ENABLE_CREATE_KNOWLEDGE = getenv('ENABLE_CREATE_KNOWLEDGE', 'false').lower() == 'true'
 
 
 # Initialize FastMCP server
@@ -55,15 +52,24 @@ mcp = FastMCP(
     instructions = MCP_INSTRUCTIONS,   
 )
 
+if MCP_TRANSPORT == "streamable-http" and OWUI_API_KEY:
+    raise RuntimeError("Remove OWUI_API_KEY for HTTP. Use Open WebUI Session Token authentication.")
+if MCP_TRANSPORT == "stdio" and not OWUI_API_KEY:
+    raise RuntimeError("Single-user stdio requires OWUI_API_KEY.")
+
+
 # Configure Logging
 logger = get_logger(MCP_SERVER_NAME)
 
 
 def build_request_context() -> dict[str, dict[str, str] | str]:
-    if OWUI_API_KEY:
+    if MCP_TRANSPORT == "stdio" and OWUI_API_KEY:
         return {"headers": f"Bearer {OWUI_API_KEY}"}
 
     return {"headers": get_http_headers()}
+
+
+mcp.add_middleware(RequestGuard(OWUI_URL, build_request_context))
 
 
 if MCP_TRANSPORT == "streamable-http":
@@ -94,6 +100,16 @@ if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:
         return save_asset(build_request_context(), OWUI_URL, file_id, file_name, google_font)
 
 
+    @mcp.tool(name="delete_design_asset", title="Delete a personal design file",
+              annotations={"destructiveHint": True, "readOnlyHint": False})
+    def delete_design_asset(asset_id: str, confirm: bool = False, preview_id: str | None = None) -> dict:
+        """Preview a personal file deletion by ID from list_design_assets. Show the exact
+        file to the user and obtain explicit confirmation before calling with confirm=true and the returned preview_id within five minutes.
+        Shared files and original Open WebUI uploads are unaffected.
+        """
+        return delete_asset(build_request_context(), OWUI_URL, asset_id, confirm, preview_id)
+
+
 @mcp.tool(
     name = "generate_powerpoint",
     title = "Generate PowerPoint",
@@ -102,14 +118,14 @@ if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:
 def generate_powerpoint(
     body: GeneratePowerPointRequest
 ):
-    """Generates a PowerPoint presentation using a provided Python script."""
+    """Generates a PowerPoint presentation using structured content."""
     logger.info("Received request to generate PowerPoint presentation")
 
     try:
         # headers
         request = build_request_context()
         return _generate_powerpoint(
-            body.python_script,
+            body.slides,
             body.file_name,
             request,
             OWUI_URL,
@@ -129,13 +145,13 @@ def generate_powerpoint(
 def generate_excel(
     body: GenerateExcelRequest
 ):
-    """Generates an Excel workbook using a provided Python script."""
+    """Generates an Excel workbook using structured content."""
     logger.info("Received request to generate Excel workbook")
     try:
         # headers
         request = build_request_context()
         return _generate_excel(
-            body.python_script,
+            body.sheets,
             body.file_name,
             request,
             OWUI_URL,
@@ -152,15 +168,15 @@ def generate_excel(
     title = "Generate Markdown",
     description = MARKDOWN_TEMPLATE
 )
-async def generate_markdown(
+def generate_markdown(
     body: GenerateMarkdownRequest
 ):
-    """Generates a Markdown document using a provided Python script."""
+    """Generates a Markdown document using structured content."""
     logger.info("Received request to generate Markdown document")
     try:
         request = build_request_context()
         return _generate_markdown(
-            body.python_script,
+            body.content,
             body.file_name,
             request,
             OWUI_URL,
@@ -171,6 +187,7 @@ async def generate_markdown(
         logger.error(f"Error generating Markdown document: {e}")
         return dumps({"error": "An error occurred while generating the Markdown document."}, ensure_ascii=False)
 
+@mcp.tool(name="generate_word_structured", title="Generate Word", description=WORD_TEMPLATE)
 def generate_word_structured(
     body: DocxBodyElements
 ):
@@ -197,40 +214,6 @@ def generate_word_structured(
         logger.error(f"Error generating Word document: {e}")
         return dumps({"error": "An error occurred while generating the Word document."}, ensure_ascii=False)
 
-def generate_word(
-    python_script: Annotated[str, Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["python_script"])],
-    file_name: Annotated[str, Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])],
-    images_list: Annotated[List[str], Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["images_list"])] = [],
-    output_format: OutputFormat = "original",
-):
-    """
-    Generate a Word document using the provided AI-generated Python script. The images_list argument provides a list of 
-    image file IDs to be included in the document.
-    """
-    # headers
-    request = build_request_context()
-    return _generate_word(
-        python_script,
-        file_name,
-        images_list,
-        request,
-        OWUI_URL,
-        ENABLE_CREATE_KNOWLEDGE,
-        KNOWLEDGE_COLLECTION_NAME,
-        output_format
-    )
-
-
-register_word_tool(
-    mcp=mcp,
-    logger=logger,
-    word_template=WORD_TEMPLATE,
-    enable_word_element_filling=ENABLE_WORD_ELEMENT_FILLING,
-    generate_word_structured=generate_word_structured,
-    generate_word=generate_word,
-)
-
-
 @mcp.tool(name="export_pdf", title="Export an Office file to PDF")
 def export_pdf(
     file_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$", description="Open WebUI file ID from chat_context or a download link.")],
@@ -246,7 +229,7 @@ def export_pdf(
     title = "List DOCX Elements",
     description = "List body paragraphs and tables in document order plus read-only content and image metadata. For edit_docx or review_docx copy a paragraph index or cell address (table, row, column). All indices start at zero."
 )
-async def full_context_docx(
+def full_context_docx(
     body: FullContextDocxRequest
 ):
     """Returns the structure of a DOCX document, including index, style, and text of each element."""
@@ -278,7 +261,7 @@ def edit_docx(body: EditDocxRequest):
     title = "Review DOCX Document",
     description = "Comment on DOCX paragraphs or table cells returned by list_docx_elements. Report rejected comments to the user. No file is uploaded if all targets are invalid."
 )
-async def review_docx(
+def review_docx(
     body: ReviewDocxRequest
 ):
     """Reviews an existing DOCX document and adds comments to specific elements."""
@@ -322,5 +305,3 @@ def main() -> None:
 # --- Main ---
 if __name__ == "__main__":
     main()
-
-    

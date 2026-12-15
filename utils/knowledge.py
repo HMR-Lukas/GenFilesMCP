@@ -72,11 +72,13 @@ def check_knowledge_exists(url: str, token: str, query: str = None) -> dict:
     page = 1
 
     while True:
+        if page > 100:
+            return None
         params = {'page': page}
         if query:
             params['query'] = query
 
-        response = get(endpoint, headers=headers, params=params)
+        response = get(endpoint, headers=headers, params=params, timeout=(5, 15), allow_redirects=False)
 
         if response.status_code != 200:
             logger.error(f"=> Error fetching knowledge list (page {page}), status code => {response.status_code}")
@@ -142,7 +144,7 @@ def add_file_to_knowledge(url: str, token: str, knowledge_id: str, file_id: str)
     data = {'file_id': file_id}
 
     # Make the POST request to add the file to the knowledge item
-    response = post(url, headers=headers, json=data)
+    response = post(url, headers=headers, json=data, timeout=(5, 15), allow_redirects=False)
 
     # Return True if the file was added successfully, else False
     if response.status_code == 200:
@@ -214,7 +216,7 @@ def create_knowledge(url: str, token: str, file_id: str, user_id: str, knowledge
         }
 
         # Make the POST request to create the knowledge item
-        response = post(url, headers=headers, data=dumps(payload))
+        response = post(url, headers=headers, data=dumps(payload), timeout=(5, 15), allow_redirects=False)
 
         # Return True if created successfully, else False
         if response.status_code == 200:
@@ -243,4 +245,4 @@ def create_knowledge(url: str, token: str, file_id: str, user_id: str, knowledge
             return True
         else:
             logger.error(f"=> Error creating knowledge base")
-            return False 
+            return False

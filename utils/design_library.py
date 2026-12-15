@@ -9,7 +9,11 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile, BadZipFile
+from threading import RLock
+from secrets import token_urlsafe
+from time import monotonic
+from utils.request_guard import current_owner
+from utils.file_limits import check_office
 
 from docx import Document
 import requests
@@ -21,6 +25,9 @@ from utils.word_design import PRESETS, WordLayout, resolve_layout
 
 SHARED = Path(__file__).resolve().parents[1] / "designs"
 PERSONAL = Path.home() / ".genfiles"
+QUOTA = int(os.getenv("DESIGN_QUOTA_MIB", "128")) * 1024**2
+_LOCK = RLock()
+_PREVIEWS = {}
 LIMIT = 16 * 1024 * 1024
 TEMPLATES = {".docx", ".json"}
 FONTS = {".ttf", ".otf"}
@@ -31,7 +38,7 @@ def session_owner(request, url):
     if not isinstance(request.get("headers"), dict):
         return None
     token = _get_bearer_token(request)
-    return get_user_id(url, token) if token else None
+    return (current_owner.get() or get_user_id(url, token)) if token else None
 
 
 def personal_root(owner):
@@ -70,16 +77,97 @@ def _templates(owner):
                 yield path
 
 
+def _personal_files(owner):
+    base = personal_root(owner)
+    for folder in ("fonts", "templates"):
+        for path in sorted((base / folder).glob("*")):
+            if not path.is_symlink() and path.is_file() and path.suffix.lower() in FONTS | TEMPLATES:
+                yield path
+
+
+def _entry(path, font_info):
+    stat = path.stat()
+    identity = f"{path}:{stat.st_size}:{stat.st_mtime_ns}"
+    return {"asset_id": sha256(identity.encode()).hexdigest()[:24],
+            "name": path.name, "bytes": stat.st_size, "kind": path.parent.name,
+            **font_info.get(str(path), {})}
+
+
+def _fonts(owner):
+    if not shutil.which("fc-list"):
+        return {}
+    with TemporaryDirectory() as tmp:
+        result = subprocess.run(["fc-list", r"--format=%{file}\t%{family[0]}\t%{style[0]}\n"],
+                                env=font_environment(Path(tmp), owner),
+                                capture_output=True, check=True, timeout=15)
+    records = {}
+    for line in result.stdout.decode().splitlines():
+        fields = line.split("\t")
+        if len(fields) == 3:
+            records.setdefault(fields[0], {"family": fields[1], "style": fields[2]})
+    return records
+
+
 def list_assets(owner):
-    fonts = []
-    if shutil.which("fc-list"):
-        with TemporaryDirectory() as tmp:
-            result = subprocess.run(["fc-list", r"--format=%{family[0]}\n"],
-                                    env=font_environment(Path(tmp), owner),
-                                    capture_output=True, check=True, timeout=15)
-            fonts = sorted(set(result.stdout.decode().splitlines()))
-    return {"presets": list(PRESETS), "templates": sorted({p.name for p in _templates(owner)}),
-            "font_families": fonts, "personal_storage": bool(owner)}
+    fonts = _fonts(owner)
+    result = {"presets": list(PRESETS), "templates": sorted({p.name for p in _templates(owner)}),
+              "font_families": sorted({v["family"] for v in fonts.values()}), "personal_storage": bool(owner)}
+    result["shared_templates"] = [p.name for p in _templates(None)]
+    if owner:
+        with _LOCK:
+            files = [_entry(p, fonts) for p in _personal_files(owner)]
+        result["personal"] = {"files": files, "used_bytes": sum(f["bytes"] for f in files),
+                              "limit_bytes": QUOTA}
+    return result
+
+
+def delete_asset(request, url, asset_id, confirm=False, preview_id=None):
+    owner = session_owner(request, url)
+    if not owner:
+        raise ValueError("A personal session is required.")
+    with _LOCK:
+        for path in _personal_files(owner):
+            info = _entry(path, {})
+            if info["asset_id"] == asset_id:
+                now = monotonic()
+                for key, (_, expiry) in list(_PREVIEWS.items()):
+                    if expiry <= now:
+                        _PREVIEWS.pop(key)
+                key = (owner, asset_id)
+                if confirm is not True:
+                    if len(_PREVIEWS) >= 1024:
+                        _PREVIEWS.pop(next(iter(_PREVIEWS)))
+                    preview = token_urlsafe(18)
+                    _PREVIEWS[key] = (preview, now + 300)
+                    return {"file": info, "deleted": False, "preview_id": preview, "expires_in": 300}
+                if not preview_id or _PREVIEWS.get(key, (None,))[0] != preview_id:
+                    raise ValueError("A fresh preview for this file is required.")
+                _PREVIEWS.pop(key)
+                path.unlink()
+                return {"file": info, "deleted": True, "scope": "personal"}
+    raise ValueError("Personal file unavailable or changed. Refresh list_design_assets.")
+
+
+def _store(owner, pending, files):
+    # One MCP process owns this volume. Check the entire family before publishing any face.
+    with _LOCK:
+        current = {p: p.stat().st_size for p in _personal_files(owner)}
+        plan = []
+        for path, dest in pending:
+            if dest.is_symlink():
+                raise ValueError("Unsupported library entry.")
+            if dest.exists():
+                existing = dest.read_bytes()
+                if path.read_bytes() == existing:
+                    continue
+                if existing != files[path.name] or path.suffix.lower() not in FONTS:
+                    raise ValueError("Filename already used. Choose a different name.")
+            current[dest] = path.stat().st_size
+            plan.append((path, dest))
+        if plan and (len(current) > 256 or sum(current.values()) > QUOTA):
+            raise ValueError("Personal library full. Check list_design_assets and remove unused files.")
+        for path, dest in plan:
+            path.replace(dest)
 
 
 def _settings(data):
@@ -107,12 +195,15 @@ def load_design(options, request, url):
 
 
 def _fetch(url, *, headers=None, params=None, limit=LIMIT):
+    deadline = monotonic() + 60
     with requests.get(url, headers=headers, params=params, timeout=(5, 15),
                       stream=True, allow_redirects=False) as response:
         if response.status_code != 200:
             raise ValueError(f"Asset download failed (HTTP {response.status_code}).")
         data = bytearray()
         for block in response.iter_content(65536):
+            if monotonic() > deadline:
+                raise ValueError("Asset download timed out.")
             if len(data) + len(block) > limit:
                 raise ValueError("Asset exceeds the download size limit.")
             data.extend(block)
@@ -123,14 +214,8 @@ def _validate_template(data, suffix):
     if suffix == ".json":
         _settings(data)
         return
-    try:
-        with ZipFile(BytesIO(data)) as archive:
-            if (sum(entry.file_size for entry in archive.infolist()) > 64 * 1024 * 1024
-                    or any(n.lower().endswith("vbaproject.bin") for n in archive.namelist())):
-                raise ValueError("Unsupported template.")
-        Document(BytesIO(data))
-    except (BadZipFile, KeyError, ValueError, RuntimeError, SyntaxError):
-        raise ValueError("Provide a valid macro-free DOCX under 64 MiB uncompressed.") from None
+    check_office(BytesIO(data), "docx")
+    Document(BytesIO(data))
 
 
 def _font_family(path):
@@ -188,14 +273,5 @@ def save_asset(request, url, file_id=None, file_name=None, google_font=None):
                 dest = base / "templates" / name
             dest.parent.mkdir(exist_ok=True)
             pending.append((path, dest))
-        for path, dest in pending:
-            try:
-                os.link(path, dest)
-            except FileExistsError:
-                existing = dest.read_bytes()
-                if existing == files[path.name] and path.suffix.lower() in FONTS:
-                    # Upgrade a byte-identical upload from before OTS was enabled.
-                    path.replace(dest)
-                elif path.read_bytes() != existing:
-                    raise ValueError("Filename already used. Choose a different name.") from None
+        _store(owner, pending, files)
     return {"templates": templates, "font_families": sorted(families), "scope": "personal"}

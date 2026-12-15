@@ -19,9 +19,9 @@ class WebImageError(ValueError):
 
 
 def _connection(parts):
-    port = {"http": 80, "https": 443}.get(parts.scheme)
+    port = 443 if parts.scheme == "https" else None
     if not port or not parts.hostname or parts.username is not None or parts.port not in (None, port):
-        raise WebImageError("Use a public HTTP or HTTPS image URL on its default port without credentials.")
+        raise WebImageError("Use a public HTTPS image URL on its default port without credentials.")
     host = parts.hostname.encode("idna").decode("ascii")
     addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     # Pin the connection to the checked address, including after redirects.
@@ -29,11 +29,9 @@ def _connection(parts):
     address = ip_address(min(addresses, key=lambda a: a[0] != socket.AF_INET)[4][0])
     if not address.is_global or address.is_multicast or address.is_reserved:
         raise WebImageError("Image URLs must point to a public Internet address.")
-    if parts.scheme == "https":
-        return urllib3.HTTPSConnectionPool(
-            str(address), port, server_hostname=host, assert_hostname=host, cert_reqs="CERT_REQUIRED"
-        )
-    return urllib3.HTTPConnectionPool(str(address), port)
+    return urllib3.HTTPSConnectionPool(
+        str(address), port, server_hostname=host, assert_hostname=host, cert_reqs="CERT_REQUIRED"
+    )
 
 
 def _download(url):

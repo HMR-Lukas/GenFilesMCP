@@ -4,8 +4,8 @@ from pathlib import Path
 from docx import Document
 from utils.logger import get_logger
 
+from utils.file_limits import check_office
 from utils.download_file import download_file
-from utils.web_image import download_web_image
 from utils.upload_file import upload_file
 from utils.office_export import publish_office
 from utils.word_review import apply_comments, list_blocks, list_supplementary_content
@@ -36,6 +36,7 @@ def full_context_docx(file_id, file_name, request, URL):
         if isinstance(docx_file, dict) and "error" in docx_file:
             return dumps(docx_file, indent=4, ensure_ascii=False)
 
+        check_office(docx_file, "docx")
         doc = Document(docx_file)
         text_body = {
             "file_name": file_name,
@@ -54,6 +55,7 @@ def edit_docx(body, request, url, enable_knowledge, knowledge_name):
     if isinstance(source, dict):
         return source
     try:
+        check_office(source, "docx")
         result = edit_document(source, body.edits)
     except ValueError as exc:
         return {"error": {"message": str(exc), "uploaded": False}}
@@ -82,6 +84,7 @@ def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE
         if isinstance(docx_file, dict) and "error" in docx_file:
             return dumps(docx_file, indent=4, ensure_ascii=False)
 
+        check_office(docx_file, "docx")
         doc = Document(docx_file)
         summary = apply_comments(doc, review_comments, REVIEWER_AI_ASSISTANT_NAME)
         if not summary["applied"]:
@@ -160,49 +163,3 @@ def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name,
     except Exception as e:
         logger.error("=> An unknown error occurred during DOCX document generation.")
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
-
-def generate_word(python_script, file_name, images_list, ctx, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original"):
-    """
-    Generate a Word document using an AI-generated Python script.
-
-    Returns:
-        dict: Contains 'file_path_download' with a markdown hyperlink for downloading the generated Word file.
-    """
-    try:
-        images = [] # to save bytesIO images
-
-        if len(images_list) > 0:
-            logger.info(f"Received {len(images_list)} images for DOCX generation.")
-
-        # download images
-        for image in images_list:
-            if image.lower().startswith(("https://", "http://")):
-                images.append(download_web_image(image))
-                continue
-            image_file = download_file(URL, _get_bearer_token(ctx), image)
-            if isinstance(image_file, dict) and "error" in image_file:
-                return {"error": {"message": f"Error downloading image with ID {image}: {image_file['error']['message']}"}}
-            images.append(image_file)
-        
-        # Prepare the execution context with images
-        buffer = BytesIO()
-        buffer.name = f'{file_name}.docx'
-        context = {"docx_buffer": buffer, "images": images}
-        try:
-            exec(python_script, context)
-        except Exception as exec_e:
-            return {"error": {"message": f"Error executing script: {str(exec_e)}"}}
-
-        return publish_office(buffer, "docx", file_name, ctx, URL,
-                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format)
-
-    except Exception as e:
-        return dumps(
-            {
-                "error": {
-                    "message": str(e)
-                }
-            }, 
-            indent=4, 
-            ensure_ascii=False
-        )
