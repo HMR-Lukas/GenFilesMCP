@@ -11,6 +11,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
+from utils.table_edit import apply_table_edit
 from utils.word_review import resolve_target
 from utils.word_layout import apply_format, set_cell_fill
 
@@ -83,9 +84,11 @@ def _insert(anchor, text, after):
     return paragraph
 
 
-def edit_document(source, edits):
+def edit_document(source, edits, table_edit=None):
     doc = Document(source)
     paragraphs, tables = doc.paragraphs, doc.tables
+    if table_edit:
+        apply_table_edit(tables, table_edit)
     after, targets = {}, {}
     for position, edit in enumerate(edits):
         try:

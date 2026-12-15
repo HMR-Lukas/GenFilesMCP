@@ -14,6 +14,8 @@
 
 ### Edit a Word document
 
+See [Word version checks and structural edits](word-versions.md) for previews, version protection and table operations.
+
 > In the attached price list change the price of tea from 4.90 to 5.20. Add a paragraph after the introduction explaining when the new price takes effect. Return both Word and PDF copies.
 
 1. Use `chat_context` to identify the uploaded DOCX. Pass its ID and original filename to `list_docx_elements`.

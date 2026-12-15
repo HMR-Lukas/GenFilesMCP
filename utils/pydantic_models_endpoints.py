@@ -112,10 +112,41 @@ class DocxBodyElements(OfficeOutput, extra='forbid'):
             expanded.extend({field: item[field]} for field in fields)
         return expanded
 
-class EditDocxRequest(OfficeOutput):
+class TableEdit(BaseModel, extra="forbid"):
+    action: Literal["insert_row", "delete_row", "insert_column", "delete_column",
+                    "merge_cells", "split_cell", "repair_page_breaks"]
+    table: int = Field(ge=0, description="Original zero-based top-level table index.")
+    row: int | None = Field(None, ge=0, description="Zero-based row, header is 0. Insert before this position or at row count to append.")
+    column: int | None = Field(None, ge=0, description="Zero-based column. Insert before this position or at column count to append.")
+    end_column: int | None = Field(None, ge=0, description="Last column for a horizontal merge, inclusive.")
+    values: list[str] | None = Field(None, max_length=20000, description="One text per new cell. Include the header for a new column. Omit for empty cells.")
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        required = {"insert_row": {"row"}, "delete_row": {"row"},
+                    "insert_column": {"column"}, "delete_column": {"column"},
+                    "merge_cells": {"row", "column", "end_column"},
+                    "split_cell": {"row", "column"}, "repair_page_breaks": set()}[self.action]
+        provided = {k for k in ("row", "column", "end_column") if getattr(self, k) is not None}
+        if provided != required or (self.values is not None and not self.action.startswith("insert_")):
+            raise ValueError(f"{self.action} needs table and coordinates {sorted(required)}. Only insertions accept values.")
+        return self
+
+
+class EditDocxRequest(OfficeOutput, extra="forbid"):
+    preview_only: bool = Field(False, description="Show a verified before/after diff without publishing the edited document.")
+    expected_version: str | None = Field(None, pattern="^[a-f0-9]{64}$", description="Copy source_version from list_docx_elements to reject stale input.")
+    preview_id: str | None = Field(None, pattern="^[a-f0-9]{64}$", description="Apply only the exact file and operations from a prior preview.")
+    table_edit: TableEdit | None = Field(None, description="One structural change instead of edits. Read fresh indices after each change.")
     file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", description="Original DOCX file ID.")
     file_name: str = Field(pattern=r"^[^/\\]+\.[dD][oO][cC][xX]$", description="Original filename including .docx.")
-    edits: list[WordEdit] = Field(min_length=1, description="Apply in order using original indices. All edits must succeed before upload.")
+    edits: list[WordEdit] = Field(default_factory=list, max_length=500, description="Apply in order using original indices. All edits must succeed before upload.")
+
+    @model_validator(mode="after")
+    def check_operations(self):
+        if bool(self.edits) == bool(self.table_edit):
+            raise ValueError("Provide either edits or one table_edit.")
+        return self
 
 
 class FullContextDocxRequest(BaseModel):

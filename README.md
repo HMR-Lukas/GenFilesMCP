@@ -8,6 +8,8 @@
 
 [Edit paragraphs and table cells in a Word document](docs/usage.md#edit-a-word-document)
 
+[Preview Word changes, compare versions and edit table structure](docs/word-versions.md)
+
 [Design Word documents with presets, optional covers and uploaded templates](docs/word-layout.md)
 
 [Manage reusable templates, uploaded fonts and Google Fonts](docs/design-library.md)

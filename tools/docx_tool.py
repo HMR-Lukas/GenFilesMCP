@@ -1,4 +1,5 @@
 from io import BytesIO
+from hashlib import sha256
 from json import dumps, loads
 from pathlib import Path
 from docx import Document
@@ -7,7 +8,10 @@ from utils.logger import get_logger
 from utils.file_limits import check_office
 from utils.download_file import download_file
 from utils.upload_file import upload_file
-from utils.office_export import publish_office
+from utils.office_export import publish_office, convert_to_pdf, _attach_preview
+from utils.pdf_inspection import inspect_pdf
+from utils.request_guard import current_owner
+from utils.word_versions import compare_versions, version
 from utils.word_review import apply_comments, list_blocks, list_supplementary_content
 from utils.word_edit import edit_document
 from utils.knowledge import create_knowledge
@@ -40,6 +44,7 @@ def full_context_docx(file_id, file_name, request, URL):
         doc = Document(docx_file)
         text_body = {
             "file_name": file_name,
+            "source_version": version(docx_file),
             "file_id": file_id,
             "body": list_blocks(doc),
             "read_only": list_supplementary_content(doc),
@@ -50,20 +55,73 @@ def full_context_docx(file_id, file_name, request, URL):
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
 
+def compare_docx(original_id, revised_id, request, url):
+    files = []
+    for file_id in (original_id, revised_id):
+        stream = download_file(url, _get_bearer_token(request), file_id)
+        if isinstance(stream, dict):
+            return stream
+        check_office(stream, "docx")
+        files.append(stream)
+    return compare_versions(*files)
+
+
+def _preview_id(body, source_version):
+    # Bind the preview to the actual input, not a mutable filename or ZIP timestamps.
+    plan = body.model_dump(mode="json", include={"file_id", "edits", "table_edit"}, exclude_none=True)
+    data = dumps([source_version, plan], sort_keys=True, ensure_ascii=False).encode()
+    return sha256(data).hexdigest()
+
+
 def edit_docx(body, request, url, enable_knowledge, knowledge_name):
-    source = download_file(url, _get_bearer_token(request), body.file_id)
+    token = _get_bearer_token(request)
+    source = download_file(url, token, body.file_id)
     if isinstance(source, dict):
         return source
+    filename = f"{Path(body.file_name).stem}_edited"
     try:
         check_office(source, "docx")
-        result = edit_document(source, body.edits)
+        source_version = version(source)
+        preview_id = _preview_id(body, source_version)
+        if body.expected_version and body.expected_version != source_version:
+            raise ValueError("Source version changed. Run list_docx_elements again.")
+        if body.preview_id and body.preview_id != preview_id:
+            raise ValueError("Source or edits changed since the preview. Request a fresh preview.")
+        result = edit_document(source, body.edits, body.table_edit)
+        check_office(result, "docx")
+        comparison = compare_versions(source, result, edits=body.edits, table_edit=body.table_edit)
+        repair = body.table_edit is not None and body.table_edit.action == "repair_page_breaks"
+        quality = preview = None
+        if repair or (body.preview_only and body.quality_check):
+            owner = current_owner.get() if isinstance(request.get("headers"), dict) else None
+            pdf = convert_to_pdf(result, "docx", owner)
+            quality, preview = inspect_pdf(pdf, result, "docx")
+            if repair:
+                table = body.table_edit.table
+                checks = quality.get("tables", [])
+                safe = (table < len(checks) and checks[table]["matched"] == checks[table]["data_rows"]
+                        and checks[table]["matched"] > 0
+                        and not any(w["code"] != "possible_font_substitution" for w in quality["warnings"]))
+                if not safe:
+                    return {"error": {"message": "Could not verify the layout correction. No file published.",
+                                      "uploaded": False}, "quality": quality}
+        if body.preview_only:
+            response = {"preview_only": True, "preview_id": preview_id,
+                        "document_uploaded": False, "comparison": comparison}
+            if quality is not None:
+                _attach_preview(quality, preview, url, token, filename)
+                response["quality"] = quality
+            return response
     except ValueError as exc:
         return {"error": {"message": str(exc), "uploaded": False}}
     except Exception:
         logger.exception("Could not edit DOCX")
-        return {"error": {"message": "Could not edit this DOCX. Check the original file.", "uploaded": False}}
-    return publish_office(result, "docx", f"{Path(body.file_name).stem}_edited", request, url,
-                          enable_knowledge, knowledge_name, body.output_format, body.quality_check)
+        return {"error": {"message": "Could not verify this DOCX. Check the original file.", "uploaded": False}}
+    checked = (pdf, quality, preview) if repair else None
+    response = publish_office(result, "docx", filename, request, url, enable_knowledge, knowledge_name,
+                              body.output_format, body.quality_check or repair, checked=checked)
+    payload = loads(response) if isinstance(response, str) else response
+    return dumps({**payload, "comparison": comparison}, ensure_ascii=False)
 
 
 def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE_KNOWLEDGE, REVIEWER_AI_ASSISTANT_NAME, knowledge_name):

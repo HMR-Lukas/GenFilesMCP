@@ -67,7 +67,7 @@ def _convert(source, extension, user_id):
 
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
-                   output_format="original", quality_check=False):
+                   output_format="original", quality_check=False, *, checked=None):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -79,7 +79,9 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
     pdf = preview = None
     pdf_error = None
     owner = user_id if isinstance(request.get("headers"), dict) else None
-    if quality_check:
+    if checked is not None:
+        pdf, results["quality"], preview = checked
+    elif quality_check:
         try:
             pdf = convert_to_pdf(source, extension, owner)
             results["quality"], preview = inspect_pdf(pdf, source, extension)
