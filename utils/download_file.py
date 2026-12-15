@@ -2,7 +2,7 @@
 Utility functions for downloading files from the server.
 """
 
-from requests import get
+from requests import Timeout, get
 from io import BytesIO
 from utils.logger import get_logger
 
@@ -26,7 +26,9 @@ def download_file(url: str, token: str, file_id: str) -> BytesIO:
     }
     # Send the GET request
     try:
-        response = get(url, headers=headers)
+        response = get(url, headers=headers, timeout=(5, 60))
+    except Timeout:
+        return {"error": {"message": "Open WebUI file download timed out. Please retry."}}
     except Exception:
         logger.error("=> Error downloading file.")
         return {"error": {"message": "Error downloading the file."}}
@@ -35,4 +37,4 @@ def download_file(url: str, token: str, file_id: str) -> BytesIO:
        logger.error("=> Error downloading file.")
        return {"error":{"message": f'Error downloading the file: {response.status_code}'}}
     else:
-        return BytesIO(response._content) 
+        return BytesIO(response.content)

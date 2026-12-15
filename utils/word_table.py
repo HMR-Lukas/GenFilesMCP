@@ -5,13 +5,30 @@ from itertools import accumulate, pairwise
 from docx.enum.table import WD_ROW_HEIGHT_RULE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Cm, Twips
 
 from utils.pydantic_models_arguments import Table
 
 
 def add_word_table(doc, item, font, columns_body):
-    spec = Table.model_validate(item)
+    spec = Table.model_validate({k: v for k, v in item.items() if k not in ("type", "index_element")})
+    section = doc.sections[-1]
+    available = section.page_width.cm - section.left_margin.cm - section.right_margin.cm
+    if columns_body == 2:
+        cols = section._sectPr.find(qn("w:cols"))
+        gap = int(cols.get(qn("w:space"), "720")) if cols is not None else 720
+        available = (available - Twips(gap).cm) / 2
+    widths = spec.column_widths_cm
+    fixed = widths or (spec.cell_widths_cm and spec.cell_widths_cm[0])
+    if fixed and sum(fixed) > available + 1e-6:
+        raise ValueError(
+            f"Table width {sum(fixed):g} cm exceeds the available {available:.3f} cm. "
+            "Reduce the fixed widths or replace column_widths_cm and cell_widths_cm with column_weights."
+        )
+    if spec.column_weights:
+        total = sum(spec.column_weights)
+        widths = [available * (weight / total) for weight in spec.column_weights]
     if spec.caption:
         paragraph = doc.add_paragraph(spec.caption, style="Caption")
         paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -34,14 +51,6 @@ def add_word_table(doc, item, font, columns_body):
             for run in paragraph.runs:
                 run.font.name = font
 
-    widths = spec.column_widths_cm
-    if spec.column_weights:
-        available = sum(column.width.cm for column in table.columns)
-        if columns_body == 2:
-            # Word's default gap between two text columns is half an inch.
-            available = (available - 1.27) / 2
-        total = sum(spec.column_weights)
-        widths = [available * (weight / total) for weight in spec.column_weights]
     if widths or spec.cell_widths_cm:
         _set_grid(table, widths, spec.cell_widths_cm)
 

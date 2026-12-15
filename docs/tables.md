@@ -35,6 +35,18 @@ Add an element like this to `document_elements`. Only `table_headers` and `table
 - Set each column to `left`, `center` or `right`. Alignment includes the header.
 - Choose `Light List Accent 1` (default), `Light Shading Accent 1`, `Table Grid` or `Normal Table`.
 
+The server rejects unsupported table fields and oversized fixed widths. The error reports the available width in centimeters. For a table that adapts to one or two text columns, use `column_weights` instead of fixed widths.
+
+## Review a price in an existing table
+
+Ask the model to list the cells in a saved DOCX file with `list_docx_elements`. Tables appear between paragraphs in reading order. Paragraph indices still count empty paragraphs and exclude tables. Each cell has its own zero-based address. Copy that address into a `review_docx` comment.
+
+```json
+{"cell": {"table": 0, "row": 1, "column": 2}, "comment": "Please verify this price."}
+```
+
+In the example above, the target is the third visible cell of the first data row. The header occupies row zero. A horizontally merged cell counts once. To comment on a paragraph, pass `index` instead of `cell`. The response includes `review.applied` and `review.rejected` with zero-based request positions and reasons. If all comments are rejected, no file is uploaded.
+
 ## Local development with Docker Compose
 
 For an existing Open WebUI container, replace `YOUR_WEBUI_CONTAINER` with its name from `docker ps`. Create the network once and reconnect Open WebUI if you recreate its container. Only connect trusted containers because other GenFiles tools can execute Python.

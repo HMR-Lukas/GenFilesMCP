@@ -223,7 +223,7 @@ def export_pdf(
 @mcp.tool(
     name = "list_docx_elements",
     title = "List DOCX Elements",
-    description = "Return the DOCX structure with each element's index, style, and text to help identify target sections before adding comments with the review_docx tool."
+    description = "List body paragraphs and tables in document order. For review_docx copy a paragraph index or a cell address (table, row, column). All indices start at zero."
 )
 async def full_context_docx(
     body: FullContextDocxRequest
@@ -241,7 +241,7 @@ async def full_context_docx(
 @mcp.tool(
     name = "review_docx",
     title = "Review DOCX Document",
-    description = "Review an existing DOCX document and add targeted comments on selected sections to improve spelling, grammar, style, and clarity."
+    description = "Comment on DOCX paragraphs or table cells returned by list_docx_elements. Report rejected comments to the user. No file is uploaded if all targets are invalid."
 )
 async def review_docx(
     body: ReviewDocxRequest

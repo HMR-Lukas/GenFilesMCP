@@ -17,7 +17,7 @@ try:
         "review_docx": {
             "file_id": "ID of the existing docx file to review (from a previous chat upload).",
             "file_name": "The name of the original docx file",
-            "review_comments": "List of objects where each object has keys: 'index' (int) and 'comment' (str). Example: [{'index': 0, 'comment': 'Fix typo'}].",
+            "review_comments": "Provide comment and either index for a paragraph or cell for a table cell. Copy targets from list_docx_elements. Example: [{'cell': {'table': 0, 'row': 1, 'column': 2}, 'comment': 'Check price'}].",
         }
     }
 

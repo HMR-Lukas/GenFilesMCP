@@ -1,7 +1,7 @@
 import time
 
 from utils.logger import get_logger
-from requests import post, get
+from requests import Timeout, post, get
 from json import dumps
 from io import BytesIO
 
@@ -66,10 +66,14 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
         timeout=300  # 5 minutes timeout for processing
 
         while time.time() - start_time < timeout:
-                status_response = get(
-                    f'{url}{file_id}/process/status',
-                    headers=headers
-                )
+                try:
+                    status_response = get(
+                        f'{url}{file_id}/process/status',
+                        headers=headers, timeout=(5, 15)
+                    )
+                except Timeout:
+                    raise TimeoutError("File uploaded, but Open WebUI processing status timed out.") from None
+                status_response.raise_for_status()
                 status_data = status_response.json()
                 status = status_data.get('status')
 

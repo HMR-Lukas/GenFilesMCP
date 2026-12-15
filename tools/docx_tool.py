@@ -1,5 +1,5 @@
 from io import BytesIO
-from json import dumps
+from json import dumps, loads
 from pathlib import Path
 from docx import Document
 from utils.logger import get_logger
@@ -8,6 +8,7 @@ from utils.download_file import download_file
 from utils.web_image import download_web_image
 from utils.upload_file import upload_file
 from utils.office_export import publish_office
+from utils.word_review import apply_comments, list_blocks
 from utils.knowledge import create_knowledge
 from utils.get_user_id import get_user_id
 from utils.authorization import _get_bearer_token
@@ -38,20 +39,8 @@ def full_context_docx(file_id, file_name, request, URL):
         text_body = {
             "file_name": file_name,
             "file_id": file_id,
-            "body": []
+            "body": list_blocks(doc)
         }
-
-        for idx, part in enumerate(doc.paragraphs):
-            text = part.text.strip()
-            if not text:
-                continue  # Skip empty paragraphs
-
-            style = part.style.name
-            text_body["body"].append({
-                "index": idx,
-                "style": style,
-                "text": text
-            })
 
         return dumps(text_body, indent=4, ensure_ascii=False)
 
@@ -77,25 +66,10 @@ def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE
             return dumps(docx_file, indent=4, ensure_ascii=False)
 
         doc = Document(docx_file)
-        paragraphs = list(doc.paragraphs)
-        for item in review_comments:
-            try:
-                index = item.index
-                comment_text = item.comment
-            except (AttributeError, TypeError):
-                continue
-
-            if index is None or comment_text is None:
-                continue
-
-            if 0 <= index < len(paragraphs):
-                para = paragraphs[index]
-                if para.runs:
-                    doc.add_comment(
-                        runs=[para.runs[0]],
-                        text=comment_text,
-                        author=REVIEWER_AI_ASSISTANT_NAME
-                    )
+        summary = apply_comments(doc, review_comments, REVIEWER_AI_ASSISTANT_NAME)
+        if not summary["applied"]:
+            return dumps({"error": {"message": "No comments applied. Check the targets with list_docx_elements."},
+                          "review": summary}, ensure_ascii=False)
 
         buffer = BytesIO()
         buffer.name = f'{Path(file_name).stem}_reviewed.docx'
@@ -127,7 +101,8 @@ def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE
         else:
             logger.info("=> Skipping knowledge creation because ENABLE_CREATE_KNOWLEDGE is false")
 
-        return response
+        result = loads(response) if isinstance(response, str) else response
+        return dumps({**result, "review": summary}, ensure_ascii=False)
 
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)

@@ -1,13 +1,20 @@
 import json
 from typing import Annotated, List, Literal, Optional, get_args, get_origin
-from pydantic import Field, BaseModel, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 # --- Models for review comments and document elements ---
+class CellAddress(BaseModel):
+    table: int
+    row: int
+    column: int
+
+
 class ReviewComment(BaseModel):
-    index: int
+    index: int | None = Field(None, description="Paragraph index returned by list_docx_elements.")
+    cell: CellAddress | None = Field(None, description="Copy the zero-based cell address from list_docx_elements.")
     comment: str
 
 class ImagesList(BaseModel):
@@ -15,13 +22,13 @@ class ImagesList(BaseModel):
 
 # --- Models for docx document structure --- 
 class Cover(BaseModel):
-    title: str = Field(..., description="Cover title. Use a short, specific title.")
-    subtitle: str = Field(..., description="Cover subtitle. Use only if it adds context.")
-    description: str = Field(..., description="One concise sentence describing the purpose of the document.")
-    author: str = Field(..., description="Author name as it should appear on the cover.")
-    month: str = Field(..., description="Publication month in plain text, for example: 'January'.")
-    year: str = Field(..., description="Publication year in 4 digits, for example: '2024'.")
-    page_break: bool = Field(..., description="Set true to start body content on a new page after the cover; false to continue immediately.")
+    title: str = Field("", description="Cover title. Use a short, specific title.")
+    subtitle: str = Field("", description="Cover subtitle. Use only if it adds context.")
+    description: str = Field("", description="One concise sentence describing the purpose of the document.")
+    author: str = Field("", description="Author name as it should appear on the cover.")
+    month: str = Field("", description="Publication month in plain text, for example: 'January'.")
+    year: str = Field("", description="Publication year in 4 digits, for example: '2024'.")
+    page_break: bool = Field(False, description="Set true to start body content on a new page after the cover; false to continue immediately.")
 
 class ParagraphListItem(BaseModel):
     list_style: Literal['List Number', 'List Bullet'] = Field(..., description="When adding a list to a docx document, choose either 'List Number' or 'List Bullet' based on the desired formatting style.")
@@ -32,6 +39,18 @@ Alignment = Literal["left", "center", "right"]
 
 
 class Table(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_options(cls, values):
+        if isinstance(values, dict):
+            unknown = values.keys() - cls.model_fields.keys()
+            if unknown:
+                raise ValueError(f"Unknown table options: {', '.join(sorted(unknown))}. "
+                                 f"Supported fields: {', '.join(cls.model_fields)}.")
+        return values
+
     table_headers: list[str] = Field(min_length=1, description="Column headers in display order.")
     table_rows: list[list[str]] = Field(min_length=1, description="One string per column in each data row.")
     caption: str = Field(default="", description="Optional visible caption above the table.")

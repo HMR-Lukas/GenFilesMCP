@@ -146,56 +146,31 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
 
     doc = Document()
 
-    if str(metadata_data.get("page_break", False)).lower() == "true":
-        empty_lines = vertical_center(metadata_data, doc)
-
-    # Parrafos para centrar verticalmente no están soportados en python-docx/DOCX
-    if str(metadata_data.get("page_break", False)).lower() == "true":
-        for _ in range(empty_lines):
+    meta = {key: value.replace("*", "").strip() for key, value in metadata_data.items()
+            if key in ("title", "subtitle", "description", "author", "month", "year")
+            and isinstance(value, str) and value.replace("*", "").strip()}
+    page_break_requested = bool(meta) and str(metadata_data.get("page_break", False)).lower() == "true"
+    if page_break_requested:
+        for _ in range(vertical_center(meta, doc)):
             doc.add_paragraph("")
-    
-    # Aplicar metadata como portada centrada horizontalmente
-    meta = metadata_data
-    if "title" in meta:
-        title = doc.add_paragraph(meta["title"].replace("*", ""))
-        title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if title.runs:
-            title.runs[0].bold = True
-            title.runs[0].font.size = Inches(0.5)  # Tamaño grande para título
-            title.runs[0].font.name = font  # Usar font global
-    if "subtitle" in meta:
-        subtitle = doc.add_paragraph(meta["subtitle"].replace("*", ""))
-        subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if subtitle.runs:
-            subtitle.runs[0].italic = True
-            subtitle.runs[0].font.size = Inches(0.1667)  # Tamaño mediano para subtítulo
-            subtitle.runs[0].font.name = font
-    if "description" in meta:
-        desc = doc.add_paragraph(meta["description"].replace("*", ""))
-        desc.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if desc.runs:
-            desc.runs[0].font.size = Inches(0.1667)  
-            desc.runs[0].font.name = font
-    if "author" in meta:
-        author = doc.add_paragraph(f"Autor: {meta['author'].replace('*','')}")
-        author.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if author.runs:
-            author.runs[0].font.size = Inches(0.1667)
-            author.runs[0].font.name = font
-    if "month" in meta and "year" in meta:
-        date = doc.add_paragraph(f"{meta['month'].replace("*", "")} {meta['year'].replace("*", "")}")
-        date.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        if date.runs:
-            date.runs[0].font.size = Inches(0.1667)
-            date.runs[0].font.name = font
-    # Nota: La alineación vertical de página no está soportada en python-docx/DOCX
-    # Gestionar salto de página y columnas
-    page_break_requested = str(metadata_data.get("page_break", False)).lower() == "true"
+
+    date = " ".join(meta[key] for key in ("month", "year") if key in meta)
+    for key in ("title", "subtitle", "description", "author", "date"):
+        text = date if key == "date" else meta.get(key)
+        if not text:
+            continue
+        paragraph = doc.add_paragraph()
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        run = paragraph.add_run(f"Autor: {text}" if key == "author" else text)
+        run.font.name = font
+        run.font.size = Inches(0.5 if key == "title" else 12 / 72)
+        run.bold = key == "title"
+        run.italic = key == "subtitle"
 
     if columns_body > 1:
         # Si hay columnas, usamos el section break para controlar el salto de página
         section_type = WD_SECTION_START.NEW_PAGE if page_break_requested else WD_SECTION_START.CONTINUOUS
-        new_section = doc.add_section(start_type=section_type)
+        new_section = doc.add_section(start_type=section_type) if meta else doc.sections[0]
         sectPr = new_section._sectPr
         cols = sectPr.find(qn('w:cols'))
         if cols is None:
@@ -209,16 +184,11 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
     # Contadores para numeración automática de captions
     equation_counter = 1
     
-    # Variable para acumular párrafos continuos
-    current_paragraph = None
-    
-    # Procesar elementos
     for item in sections_data:
         # Detect type using the discriminator first if available
         item_type = item.get("type", None)
         
         if item_type == "ParagraphHeader" or ("text" in item and "level" in item):  # ParagraphHeader
-            current_paragraph = None  # Reset paragraph
             heading = doc.add_heading(item["text"], level=item.get("level", 2))
             # if item.get("alignment") == "center":
             #     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -227,14 +197,8 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
                 heading.runs[0].font.name = font
         
         elif item_type == "ParagraphBody" or (item_type is None and "text" in item and "bold" not in item):  # ParagraphBody
-            if current_paragraph is None:
-                current_paragraph = doc.add_paragraph()
-                # Set alignment for the paragraph based on the first ParagraphBody
-                # if item.get("alignment") == "center":
-                #     current_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                # elif item.get("alignment") == "justify":
-                current_paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY 
-                # Default is left
+            current_paragraph = doc.add_paragraph()
+            current_paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
             # Parse text for **bold** and *italic*
             segments = parse_markdown_text(item.get("text", ""))
             for seg in segments:
@@ -245,7 +209,6 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
                 run.font.name = font
 
         elif item_type == "ParagraphListItem" or "items" in item:  # ParagraphListItem
-            current_paragraph = None  # Reset paragraph
             for it in item["items"]:
                 p = doc.add_paragraph(style='List Bullet' if item.get("list_style") == "List Bullet" else 'List Number')
                 segments = parse_markdown_text(it)
@@ -257,11 +220,9 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
                     run.font.name = font
         
         elif item_type == "Table" or "table_headers" in item:  # Table
-            current_paragraph = None  # Reset paragraph
             add_word_table(doc, item, font, columns_body)
 
         elif item_type == "Image" or "id" in item or "url" in item:
-            current_paragraph = None  # Reset paragraph
             web_url = item.get("url")
             try:
                 if web_url:
@@ -287,7 +248,6 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         
         elif item_type == "Equation" or "latex" in item:  # Equation
-            current_paragraph = None  # Reset paragraph
             p = doc.add_paragraph()
             math2docx.add_math(p, item["latex"])
             if item.get("caption"):
@@ -297,8 +257,6 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
                 p_cap = doc.add_paragraph(caption_text, style='Caption')
                 p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
         
-        else:
-            current_paragraph = None  # Reset for any other item
 
     logger.info("=> Document generation completed!")
     doc.save(buffer)

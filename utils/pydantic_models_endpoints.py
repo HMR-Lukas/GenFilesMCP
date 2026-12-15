@@ -34,8 +34,8 @@ class GenerateMarkdownRequest(BaseModel):
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
  
 class DocxBodyElements(OfficeOutput):
-    document_cover: Cover = Field(description="This argument defines the cover page of the document. Set page_break to True for generating general reports and False for academic papers. Backend is able to center the cover page content automatically so no need to add extra spaces or new lines.")
-    columns_body: int = Field(description="This argument defines the number of columns in the document body. Set to 1 for single column or 2 for double column layout for academic papers.")
+    document_cover: Cover = Field(default_factory=Cover, description="Optional cover metadata. Omit for no cover.")
+    columns_body: Literal[1, 2] = Field(default=1, description="Number of text columns in the body.")
     document_elements: List[DocumentElement] = Field(description="Ordered document elements. Prefer separate entries for header, paragraph, list_item, table, image and equation. A grouped heading and its content are expanded automatically.")
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
 
