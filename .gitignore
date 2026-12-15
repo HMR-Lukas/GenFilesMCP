@@ -21,3 +21,4 @@ test_presentation.pptx
 !/designs/fonts/.gitkeep
 /designs/templates/*
 !/designs/templates/Coffee.json
+/output/

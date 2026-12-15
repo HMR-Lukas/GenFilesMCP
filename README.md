@@ -1,95 +1,33 @@
-# GenFiles MCP Server 🧩
+# GenFiles MCP Server
 
-[Create editable Word tables with Open WebUI](docs/tables.md)
+Generate Word, Excel, PowerPoint and Markdown files from Open WebUI. This fork also supports editing existing Word documents, filling templates and exporting Office files to PDF.
 
-[Export Word, Excel and PowerPoint files to PDF](docs/usage.md#pdf-export)
+## Quick start
 
-[Check exported documents and preview pages](docs/quality-checks.md)
+Build from this checkout to use the features in this fork. The development configuration expects Open WebUI at `open-webui:8080` on the external Docker network `genfiles-dev`. See [network setup and installation](docs/installation.md#installation) for the initial setup.
 
-[Edit paragraphs and table cells in a Word document](docs/usage.md#edit-a-word-document)
-
-[Preview Word changes, compare versions and edit table structure](docs/word-versions.md)
-
-[Fill Word templates, track text changes and design sections, tables and watermarks](docs/word-advanced.md)
-
-[Design Word documents with presets, optional covers and uploaded templates](docs/word-layout.md)
-
-[Manage reusable templates, uploaded fonts and Google Fonts](docs/design-library.md)
-
-GenFiles is an MCP Server that generates PowerPoint, Excel, Word, or Markdown files from user requests and chat context. This server renders structured Office data and Markdown text, uploads them to an Open Web UI (OWUI) endpoint, and can persist them in Open WebUI knowledge collections depending on the selected transport and configuration. Additionally, it supports analyzing and reviewing existing Word documents by extracting their structure and adding comments for corrections, grammar suggestions, or idea enhancements.
-
-[Structured generation, access controls and resource limits](docs/safe-operation.md)
-
-## Table of Contents
-
-- [Features](docs/features.md) ✨
-  - Highlights the key capabilities of GenFiles MCP Server.
-  - Learn about file generation, OWUI integration, and more.
-- [Installation](docs/installation.md) ⚙️
-  - Two deployment modes:
-    - **MCP HTTP Streamable**: Direct HTTP service.
-    - **MCP Stdio via MCPO**: Integrated with MCPO.
-  - Get the suggested system prompt for your AI Assistant
-  - [Access chat attachments through MCP](docs/installation.md#chat-attachments-over-mcp) without installing Python code in Open WebUI.
-  - Step-by-step setup instructions.
-- [Usage Examples](docs/usage.md) 📄
-  - See how to generate DOCX, XLSX, PPTX files.
-  - Learn how to review Word documents with AI comments.
-
-> 🚨 Please follow the installation instructions step by step to avoid errors.
-
-## Quick Start (MCP HTTP Streamable) [Installation Guide](docs/installation.md).
-
-### Installation
-
-To quickly get started, you can use the pre-built Docker image:
-
-```bash
-docker pull ghcr.io/baronco/genfilesmcp:v0.3.0
+```sh
+docker compose -f docker-compose.yml -f compose.dev.yaml up -d --build
 ```
 
-Run the container:
+Connect Open WebUI to `http://genfiles-mcp:8016/mcp` using Streamable HTTP and the active user's session. Follow the [Open WebUI configuration guide](docs/installation.md#open-webui-api-configuration) to enable the tools.
 
-```bash
-docker run -d --restart unless-stopped -p 8016:8016 \
-  -e OWUI_URL="http://host.docker.internal:3000" \
-  -e PORT=8016 \
-  -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" \
-  -e ENABLE_CREATE_KNOWLEDGE=false \
-  --name gen_files_mcp \
-  ghcr.io/baronco/genfilesmcp:v0.3.0
-```
+For a first test, upload the [quotation template](example/Angebot-Vorlage.docx) and ask the assistant to list its placeholders.
 
-Or copy and paste this one-liner:
+## Guides
 
-```bash
-docker run -d --restart unless-stopped -p 8016:8016 -e OWUI_URL="http://host.docker.internal:3000" -e PORT=8016 -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" -e ENABLE_CREATE_KNOWLEDGE=false --name gen_files_mcp ghcr.io/baronco/genfilesmcp:v0.3.0
-```
+| Task | Documentation |
+| --- | --- |
+| Set up the server | [Installation](docs/installation.md) and [operating limits](docs/safe-operation.md) |
+| Work with files in chat | [Attachments](docs/installation.md#chat-attachments-over-mcp) and [usage examples](docs/usage.md) |
+| Design Word documents | [Page layout and covers](docs/word-layout.md), [tables](docs/tables.md), [templates and fonts](docs/design-library.md) |
+| Update existing Word files | [Edit text and cells](docs/usage.md#edit-a-word-document), [preview changes and compare versions](docs/word-versions.md) |
+| Fill templates and track changes | [Placeholders, revisions, sections and watermarks](docs/word-advanced.md) |
+| Deliver final files | [PDF export](docs/usage.md#pdf-export) and [quality checks](docs/quality-checks.md) |
 
-### Environment Variables
+## Examples of Generated Files 📄
 
-| Variable                     | Description                                                                 | Example                                 |
-|------------------------------|-----------------------------------------------------------------------------|-----------------------------------------|
-| `OWUI_URL`                   | URL of your Open Web UI instance                                            | `http://host.docker.internal:3000`      |
-| `PORT`                       | Port where the MCP Server will listen                                       | `8016`                                  |
-| `MCP_TRANSPORT`              | MCP transport used at startup. Use `streamable-http` for direct HTTP deployments such as Open WebUI external tools, or `stdio` when the server is launched by MCPO or another stdio-capable MCP client. | `streamable-http` |
-| `OWUI_API_KEY`               | API key used only for `stdio` deployments through MCPO, where Open WebUI cannot forward the active user's bearer token through the `Open WebUI -> MCPO -> stdio MCP` chain. Do not use it for direct `streamable-http` deployments. | `sk-017374a....`                                      |
-| `KNOWLEDGE_COLLECTION_NAME`  | Name of the Open WebUI knowledge collection used for generated and reviewed files when `ENABLE_CREATE_KNOWLEDGE=true`. | `My Generated Files`                    |
-| `REVIEWER_AI_ASSISTANT_NAME` | Author name used inside Word comments created by `review_docx`.             | `GenFilesMCP`                           |
-| `ENABLE_CREATE_KNOWLEDGE`    | Controls whether generated or reviewed files are attached to Open WebUI knowledge collections. In direct `streamable-http` mode this is optional. In `stdio` through MCPO it must be `true`. | `false`                                 |
-| DESIGN_QUOTA_MIB | Personal design storage per verified account in MiB. | 128 |
-
-For more detailed installation instructions, see the [Installation Guide](docs/installation.md).
-
-## What Can It Do?
-
-- Generate files in multiple formats (PowerPoint, Excel, Word, Markdown).
-- Review Word documents with AI-generated comments for grammar and idea enhancements.
-- Integrate seamlessly with Open Web UI for file uploads and knowledge management.
-
-### Examples of Generated Files 📄
-
-#### DOCX Files 📝
+### DOCX Files 📝
 
 - **Template-based generation**: The LLM defines the structure, and the backend builds the document (best results with Claude Haiku 4.5 and Kimi K2.5, 5.0/5).
 
@@ -103,7 +41,7 @@ For more detailed installation instructions, see the [Installation Guide](docs/i
   <img src="img/docxcomments.png" alt="Reviewer Mode Result Example" />
 </p>
 
-#### PPTX Files 📊
+### PPTX Files 📊
 
 The latest GPT models can generate PowerPoint files with good structure and formatting. You can try gpt-5.2 or gpt-5.4 for best style and formatting results.
 
@@ -117,7 +55,7 @@ Example using gpt 5.4:
   <img src="img/powerpoint3.png" alt="PPTX Example Using GPT 5.4" />
 </p>
 
-#### XLSX Files 📈
+### XLSX Files 📈
 
 The server can generate Excel files with multiple sheets, tables, and charts. The quality of formatting and structure depends on the model used, with the latest GPT models producing the best results.
 
@@ -131,10 +69,6 @@ Example using gpt 5.4:
   <img src="img/excel3.png" alt="XLSX Example Using GPT 5.4" />
 </p>
 
-## Star History
+## Project
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Baronco/GenFilesMCP&type=date&legend=top-left)](https://www.star-history.com/#Baronco/GenFilesMCP&type=date&legend=top-left)
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
+Based on [Baronco/GenFilesMCP](https://github.com/Baronco/GenFilesMCP). See the [MIT license](LICENSE.md).

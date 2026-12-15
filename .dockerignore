@@ -4,3 +4,9 @@ designs/
 .env
 output/
 **/__pycache__/
+build/
+dist/
+wheels/
+*.egg-info/
+**/*.env
+document_builder-server.py

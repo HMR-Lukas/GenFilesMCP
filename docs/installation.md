@@ -38,130 +38,31 @@ Use this mode when GenFilesMCP will run as its own HTTP MCP server and Open Web 
 
 ### Installation
 
-### Option 1: Using Pre-built Docker Image (Recommended)
+Build this fork from the project directory. The supplied Compose configuration uses Docker networking and does not publish the MCP port on the host.
 
-Pull the pre-built Docker image from GitHub Container Registry:
+#### Local development
 
-```bash
-docker pull ghcr.io/baronco/genfilesmcp:v0.3.0
+The development override mounts the source and tests read-only. It uses an external network named `genfiles-dev`. Check the network with `docker network inspect genfiles-dev`. If it does not exist, create it with `docker network create genfiles-dev`.
+
+Ensure the Open WebUI container is attached to that network with the name or alias `open-webui`. For an existing container named `open-webui`, run `docker network connect genfiles-dev open-webui` once if it is missing from the network. For persistent setup, declare that external network in the Open WebUI Compose project too.
+
+```sh
+docker compose -f docker-compose.yml -f compose.dev.yaml up -d --build
+docker compose -f docker-compose.yml -f compose.dev.yaml ps
 ```
 
-Run the container:
+Restart the service after Python or prompt changes. Rebuild after dependency or Dockerfile changes.
 
-```bash
-docker run -d --restart unless-stopped -p YOUR_PORT:YOUR_PORT \
-  -e OWUI_URL="http://host.docker.internal:3000" \
-  -e PORT=YOUR_PORT \
-  -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" \
-  -e ENABLE_CREATE_KNOWLEDGE=false \
-  --name gen_files_mcp \
-  ghcr.io/baronco/genfilesmcp:v0.3.0
+```sh
+docker compose -f docker-compose.yml -f compose.dev.yaml restart genfiles-mcp
+docker compose -f docker-compose.yml -f compose.dev.yaml exec -T genfiles-mcp /app/.venv/bin/python -m unittest discover -s tests
 ```
 
-One-line command (copy/paste):
+#### Deployment without source mounts
 
-```bash
-docker run -d --restart unless-stopped -p 8016:8016 -e OWUI_URL="http://host.docker.internal:3000" -e PORT=8016 -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" -e ENABLE_CREATE_KNOWLEDGE=false --name gen_files_mcp ghcr.io/baronco/genfilesmcp:v0.3.0
-```
+Use `docker compose up -d --build` with the base file. Attach Open WebUI to the same Compose network or configure a shared network for the two services. Set `OWUI_URL` in the Compose service to the internal Open WebUI address if it differs from `http://open-webui:8080`.
 
-Alternatively, use the `:latest` tag for the most recent version:
-
-```bash
-docker run -d --restart unless-stopped -p YOUR_PORT:YOUR_PORT \
-  -e OWUI_URL="http://host.docker.internal:3000" \
-  -e PORT=YOUR_PORT \
-  -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" \
-  -e ENABLE_CREATE_KNOWLEDGE=false \
-  --name gen_files_mcp \
-  ghcr.io/baronco/genfilesmcp:latest
-```
-
-One-line command (copy/paste):
-
-```bash
-docker run -d --restart unless-stopped -p 8016:8016 -e OWUI_URL="http://host.docker.internal:3000" -e PORT=8016 -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" -e ENABLE_CREATE_KNOWLEDGE=false --name gen_files_mcp ghcr.io/baronco/genfilesmcp:latest
-```
-
-These minimal examples keep knowledge persistence disabled. Add `KNOWLEDGE_COLLECTION_NAME` only if you change `ENABLE_CREATE_KNOWLEDGE` to `true`.
-
-### Option 2: Building from Source
-
-If you need to build the image yourself:
-
-1. Clone the repository:
-
-```bash
-git clone https://github.com/Baronco/GenFilesMCP.git
-cd GenFilesMCP
-```
-
-2. Build the Docker image:
-
-```bash
-docker build -t gen_files_mcp .
-```
-
-3. Run the container:
-
-```bash
-docker run -d --restart unless-stopped \
-  -p YOUR_PORT:YOUR_PORT \
-  -e OWUI_URL="http://host.docker.internal:3000" \
-  -e PORT=YOUR_PORT \
-  -e REVIEWER_AI_ASSISTANT_NAME="GenFilesMCP" \
-  -e ENABLE_CREATE_KNOWLEDGE=false \
-  --name gen_files_mcp \
-  gen_files_mcp
-```
-
-### Option 3: Docker Compose
- 
-If you want to build the image yourself (you have the Dockerfile and local dependencies):
-
-- Clone the repository
-
-
-```shell
-git clone https://github.com/Baronco/GenFilesMCP.git
-cd GenFilesMCP
-```
-
-- Use the docker-compose.yml:
-
-
-```yaml
-services:
-  genfiles-mcp:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: gen_files_mcp
-    environment:
-      - REVIEWER_AI_ASSISTANT_NAME=GenFilesMCP
-      - ENABLE_CREATE_KNOWLEDGE=false
-      - OWUI_URL=http://open-webui:8080
-      - PORT=8016
-```
-
-If you only want to use the image published on GitHub, modify the docker-compose.yml:
-
-```yaml
-services:
-  genfiles-mcp:
-    image: ghcr.io/baronco/genfilesmcp:latest
-    container_name: gen_files_mcp
-    environment:
-      - REVIEWER_AI_ASSISTANT_NAME=GenFilesMCP
-      - ENABLE_CREATE_KNOWLEDGE=false
-      - OWUI_URL=http://open-webui:8080
-      - PORT=8016
-```
-
-Finally, run the Docker Compose setup:
-
-```shell
-docker compose up -d
-```
+The [design library](design-library.md) stores personal assets in a named volume. Shared designs come from the read-only `designs` directory. Preserve the volume when updating the service.
 
 ### Open WebUI API Configuration
 
@@ -182,7 +83,7 @@ This section applies to direct `streamable-http` deployments.
 
 Configure the server in your Open Web UI "External Tools" settings using MCP (`streamable-http`) and set:
 
-> URL "http://host.docker.internal:8016/mcp"
+> URL "http://genfiles-mcp:8016/mcp"
 
 <p align="center">
   <img src="../img/mcpconection.png" alt="Tool Configuration" />
@@ -220,6 +121,8 @@ Use this mode when MCPO is already installed and running, and you want GenFilesM
 </p>
 
 ### MCPO Configuration with Config JSON
+
+> The pinned Git URLs below install the upstream release. To use this fork, point MCPO at your own checkout or repository revision.
 
 [mcpo](https://github.com/open-webui/mcpo) can proxy `stdio` MCP servers from a Claude Desktop-style `config.json`, so you can expose GenFilesMCP through an existing MCPO deployment instead of deploying another standalone GenFilesMCP HTTP service.
 
