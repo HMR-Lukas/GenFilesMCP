@@ -1,9 +1,10 @@
 from typing import List, Literal
-from pydantic import Field, BaseModel
+from pydantic import Field, BaseModel, field_validator
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
 from utils.pydantic_models_arguments import (
     Cover,
+    ELEMENT_FIELDS,
     ReviewComment,
     DocumentElement
 )
@@ -35,8 +36,31 @@ class GenerateMarkdownRequest(BaseModel):
 class DocxBodyElements(OfficeOutput):
     document_cover: Cover = Field(description="This argument defines the cover page of the document. Set page_break to True for generating general reports and False for academic papers. Backend is able to center the cover page content automatically so no need to add extra spaces or new lines.")
     columns_body: int = Field(description="This argument defines the number of columns in the document body. Set to 1 for single column or 2 for double column layout for academic papers.")
-    document_elements: List[DocumentElement] = Field(description="Ordered document elements. Provide exactly one content field per element (paragraph, header, list_item, table, image, equation). The optional type must match that field.")
+    document_elements: List[DocumentElement] = Field(description="Ordered document elements. Prefer separate entries for header, paragraph, list_item, table, image and equation. A grouped heading and its content are expanded automatically.")
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
+
+    @field_validator("document_elements", mode="before")
+    @classmethod
+    def expand_grouped_elements(cls, elements):
+        """Split grouped content before validating each individual DocumentElement."""
+        if not isinstance(elements, list):
+            return elements
+        expanded = []
+        for item in elements:
+            if not isinstance(item, dict):
+                expanded.append(item)
+                continue
+            fields = [key for key, value in item.items() if key in ELEMENT_FIELDS.values() and value is not None]
+            if len(fields) < 2:
+                expanded.append(item)
+                continue
+            declared = item.get("type")
+            if declared is not None and (not isinstance(declared, str) or ELEMENT_FIELDS.get(declared) not in fields):
+                raise ValueError(f"Declared type must match one of the grouped fields {fields}.")
+            # Some clients alphabetize keys. Headings always introduce the section.
+            fields.sort(key=lambda field: field != "header")
+            expanded.extend({field: item[field]} for field in fields)
+        return expanded
 
 class FullContextDocxRequest(BaseModel):
     file_id: str = Field(description=ARGUMENT_DESCRIPTIONS["full_context_docx"]["file_id"])

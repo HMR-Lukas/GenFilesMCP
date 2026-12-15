@@ -15,7 +15,7 @@ This tool is designed to generate Word documents for reports or academic papers.
 
 ### Guidelines for Document Elements:
 
-Provide exactly one content field per element. The server infers the type from that field. If you include `type`, use the matching value below.
+Prefer separate entries in reading order, e.g. `[{"header":{"level":1,"text":"Coffee"}},{"paragraph":{"text":"Our selection."}}]`. The server also accepts grouped fields and expands the heading first, followed by the other fields in their supplied order. Omit `type` to let the server infer it.
 
 - `ParagraphBody`: Used for regular paragraphs. **Do not use this type for headers, lists, tables, images, or equations**, as the backend will fail to generate the document.
 - `ParagraphHeader`: Used for section headers.
