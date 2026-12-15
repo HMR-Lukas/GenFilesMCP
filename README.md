@@ -4,6 +4,8 @@
 
 [Export Word, Excel and PowerPoint files to PDF](docs/usage.md#pdf-export)
 
+[Edit paragraphs and table cells in a Word document](docs/usage.md#edit-a-word-document)
+
 GenFiles is an MCP Server that generates PowerPoint, Excel, Word, or Markdown files from user requests and chat context. This server executes Python templates or structured document builders to produce files, uploads them to an Open Web UI (OWUI) endpoint, and can persist them in Open WebUI knowledge collections depending on the selected transport and configuration. Additionally, it supports analyzing and reviewing existing Word documents by extracting their structure and adding comments for corrections, grammar suggestions, or idea enhancements.
 
 ## Table of Contents

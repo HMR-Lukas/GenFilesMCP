@@ -3,6 +3,7 @@
 ## Table of Contents
 
 - [PDF export](#pdf-export)
+- [Edit a Word document](#edit-a-word-document)
 - [Example 1: Generating a DOCX file](#example-1-generating-a-docx-file)
   - [Results Summary](#results-summary-📊)
   - [Models that support images](#models-that-support-images)
@@ -10,6 +11,32 @@
 - [Example 2: Generating a XLSX file](#example-2-generating-a-xlsx-file)
 - [Example 3: Generating a PPTX file](#example-3-generating-a-pptx-file)
 - [Example 4: Reviewing a DOCX file with comments](#example-4-reviewing-a-docx-file-with-comments)
+
+### Edit a Word document
+
+> In the attached price list change the price of tea from 4.90 to 5.20. Add a paragraph after the introduction explaining when the new price takes effect. Return both Word and PDF copies.
+
+1. Use `chat_context` to identify the uploaded DOCX. Pass its ID and original filename to `list_docx_elements`.
+2. Read `body` in document order. Copy the original paragraph `index` or the exact `cell` coordinates. Empty paragraphs still count towards the index. Use the indices returned by the tool, even after inserting paragraphs.
+3. Call `edit_docx` with a request like the following inside `body`. Substitute the actual file ID, filename, addresses and text.
+
+```json
+{
+  "file_id": "uploaded-file-id",
+  "file_name": "Prices.docx",
+  "output_format": "both",
+  "edits": [
+    {"cell": {"table": 0, "row": 1, "column": 1}, "find": "4.90", "text": "5.20"},
+    {"action": "insert_after", "index": 1, "text": "The new price applies from 1 January."}
+  ]
+}
+```
+
+The default action is `replace`. A `find` value must match exactly once within the target, including case and punctuation. Without `find`, the entire paragraph or single-paragraph cell is replaced. Use an empty replacement to clear text. Use `insert_before` or `insert_after` with a target, or `append` without a target to add a paragraph at the end. New text is plain text.
+
+Edits run in order against the original addresses. A failed edit cancels the batch before upload. The error identifies the zero-based edit position. A successful edit creates a new file with the suffix `_edited`. Select `original` (DOCX, default), `pdf` or `both`. When requesting both, check the separate upload results.
+
+The editor preserves existing text runs and copies media and styles from the source package. New text across multiple styles can inherit the first affected style. Paragraphs with tracked revisions, fields, equations or complex separators may require manual editing. The `read_only` list provides supplementary information such as headers, footers, comments, notes, nested tables and image metadata. It does not interpret image pixels or reproduce the visual page layout.
 
 ### PDF export
 

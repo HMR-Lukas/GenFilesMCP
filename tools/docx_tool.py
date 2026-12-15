@@ -8,7 +8,8 @@ from utils.download_file import download_file
 from utils.web_image import download_web_image
 from utils.upload_file import upload_file
 from utils.office_export import publish_office
-from utils.word_review import apply_comments, list_blocks
+from utils.word_review import apply_comments, list_blocks, list_supplementary_content
+from utils.word_edit import edit_document
 from utils.knowledge import create_knowledge
 from utils.get_user_id import get_user_id
 from utils.authorization import _get_bearer_token
@@ -39,13 +40,29 @@ def full_context_docx(file_id, file_name, request, URL):
         text_body = {
             "file_name": file_name,
             "file_id": file_id,
-            "body": list_blocks(doc)
+            "body": list_blocks(doc),
+            "read_only": list_supplementary_content(doc),
         }
 
         return dumps(text_body, indent=4, ensure_ascii=False)
 
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
+
+def edit_docx(body, request, url, enable_knowledge, knowledge_name):
+    source = download_file(url, _get_bearer_token(request), body.file_id)
+    if isinstance(source, dict):
+        return source
+    try:
+        result = edit_document(source, body.edits)
+    except ValueError as exc:
+        return {"error": {"message": str(exc), "uploaded": False}}
+    except Exception:
+        logger.exception("Could not edit DOCX")
+        return {"error": {"message": "Could not edit this DOCX. Check the original file.", "uploaded": False}}
+    return publish_office(result, "docx", f"{Path(body.file_name).stem}_edited", request, url,
+                          enable_knowledge, knowledge_name, body.output_format)
+
 
 def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE_KNOWLEDGE, REVIEWER_AI_ASSISTANT_NAME, knowledge_name):
     """

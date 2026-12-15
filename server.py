@@ -23,6 +23,7 @@ from utils.pydantic_models_endpoints import (
     GenerateExcelRequest,
     GenerateMarkdownRequest,
     DocxBodyElements,
+    EditDocxRequest,
     FullContextDocxRequest,
     ReviewDocxRequest
 )
@@ -34,6 +35,7 @@ from tools.excel_tool import generate_excel as _generate_excel
 from tools.markdown_tool import generate_markdown as _generate_markdown
 from tools.docx_tool import full_context_docx as _full_context_docx, review_docx as _review_docx, generate_word_from_template as _generate_word_from_template
 from tools.docx_tool import generate_word as _generate_word
+from tools.docx_tool import edit_docx as _edit_docx
 # Parameters
 ENABLE_WORD_ELEMENT_FILLING = getenv('ENABLE_WORD_ELEMENT_FILLING', 'false').lower() == 'true' 
 OWUI_URL = getenv('OWUI_URL', 'http://localhost:8080')
@@ -223,7 +225,7 @@ def export_pdf(
 @mcp.tool(
     name = "list_docx_elements",
     title = "List DOCX Elements",
-    description = "List body paragraphs and tables in document order. For review_docx copy a paragraph index or a cell address (table, row, column). All indices start at zero."
+    description = "List body paragraphs and tables in document order plus read-only content and image metadata. For edit_docx or review_docx copy a paragraph index or cell address (table, row, column). All indices start at zero."
 )
 async def full_context_docx(
     body: FullContextDocxRequest
@@ -237,6 +239,19 @@ async def full_context_docx(
     except Exception as e:
         logger.error(f"Error listing DOCX document elements: {e}")
         return dumps({"error": "An error occurred while listing the DOCX document elements."}, ensure_ascii=False)
+
+@mcp.tool(name="edit_docx", title="Edit an existing Word document")
+def edit_docx(body: EditDocxRequest):
+    """Edit a new copy of an existing DOCX. Call list_docx_elements first.
+
+    Copy the original index or cell for each change. Use replace with find to change
+    a unique substring, or omit find to replace the paragraph or cell text.
+    Use insert_before, insert_after or append to add paragraphs. Edits run in order.
+    Any invalid edit cancels the batch. Return all requested download links unchanged.
+    """
+    return _edit_docx(body, build_request_context(), OWUI_URL,
+                      ENABLE_CREATE_KNOWLEDGE, KNOWLEDGE_COLLECTION_NAME)
+
 
 @mcp.tool(
     name = "review_docx",

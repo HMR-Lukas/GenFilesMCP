@@ -17,6 +17,28 @@ class ReviewComment(BaseModel):
     cell: CellAddress | None = Field(None, description="Copy the zero-based cell address from list_docx_elements.")
     comment: str
 
+
+class WordEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["replace", "insert_before", "insert_after", "append"] = "replace"
+    index: int | None = Field(None, ge=0, description="Original paragraph index from list_docx_elements.")
+    cell: CellAddress | None = Field(None, description="Original cell address copied from list_docx_elements.")
+    find: str | None = Field(None, min_length=1, description="Exact, unique substring for replace. Omit to replace the entire paragraph or single-paragraph cell.")
+    text: str = Field(description="New plain text. An empty string clears the matched text.")
+
+    @model_validator(mode="after")
+    def check_target(self):
+        targets = int(self.index is not None) + int(self.cell is not None)
+        if self.action == "append":
+            if targets:
+                raise ValueError("append adds a paragraph at the document end. Omit index and cell.")
+        elif targets != 1:
+            raise ValueError("Provide either index or cell from list_docx_elements.")
+        if self.action != "replace" and (self.find is not None or not self.text.strip()):
+            raise ValueError("Insertions require non-empty text and no find field.")
+        return self
+
 class ImagesList(BaseModel):
     images: str
 

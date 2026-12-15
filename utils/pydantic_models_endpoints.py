@@ -6,6 +6,7 @@ from utils.pydantic_models_arguments import (
     Cover,
     ELEMENT_FIELDS,
     ReviewComment,
+    WordEdit,
     DocumentElement
 )
 
@@ -61,6 +62,12 @@ class DocxBodyElements(OfficeOutput):
             fields.sort(key=lambda field: field != "header")
             expanded.extend({field: item[field]} for field in fields)
         return expanded
+
+class EditDocxRequest(OfficeOutput):
+    file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$", description="Original DOCX file ID.")
+    file_name: str = Field(pattern=r"^[^/\\]+\.[dD][oO][cC][xX]$", description="Original filename including .docx.")
+    edits: list[WordEdit] = Field(min_length=1, description="Apply in order using original indices. All edits must succeed before upload.")
+
 
 class FullContextDocxRequest(BaseModel):
     file_id: str = Field(description=ARGUMENT_DESCRIPTIONS["full_context_docx"]["file_id"])
