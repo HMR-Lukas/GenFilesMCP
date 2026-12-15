@@ -1,6 +1,5 @@
 import json
-from pydantic import BaseModel
-from typing import List, Literal, Optional, get_args, get_origin
+from typing import Annotated, List, Literal, Optional, get_args, get_origin
 from pydantic import Field, BaseModel, model_validator
 from utils.logger import get_logger
 
@@ -28,10 +27,53 @@ class ParagraphListItem(BaseModel):
     list_style: Literal['List Number', 'List Bullet'] = Field(..., description="When adding a list to a docx document, choose either 'List Number' or 'List Bullet' based on the desired formatting style.")
     items: List[str] = Field(..., description="List entries must include one or more non-empty strings, with each string representing a separate item. This type does not support Markdown formatting for bold or italic text. Do not use this type for equations; use the 'Equation' type instead to ensure proper formatting.")
    
+Dimension = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
+Alignment = Literal["left", "center", "right"]
+
+
 class Table(BaseModel):
-    table_headers: List[str] = Field(..., description="Column headers in display order.")
-    table_rows: List[List[str]] = Field(..., description="Table rows. Each row must match the number of headers.")
-    caption: str = Field(..., description="Caption for the table. Captions should be brief and concise. For example: 'Table 1: Summary of experimental results.'")
+    table_headers: list[str] = Field(min_length=1, description="Column headers in display order.")
+    table_rows: list[list[str]] = Field(min_length=1, description="One string per column in each data row.")
+    caption: str = Field(default="", description="Optional visible caption above the table.")
+    column_widths_cm: list[Dimension] | None = Field(None, description="Fixed widths in cm, one per column.")
+    column_weights: list[Dimension] | None = Field(None, description="Relative widths across the text area, e.g. [1,3,1]. Excludes fixed widths.")
+    cell_widths_cm: list[list[Dimension] | None] | None = Field(None, description="Widths per row including header. All totals must match. Null rows inherit column_widths_cm.")
+    row_heights_cm: list[Dimension | None] | None = Field(None, description="Minimum heights including header. Null means automatic.")
+    column_alignments: list[Alignment] | None = Field(None, description="Horizontal text alignment per column including header.")
+    style: Literal["Light List Accent 1", "Table Grid", "Light Shading Accent 1", "Normal Table"] = Field(
+        default="Light List Accent 1", description="Built-in Word table style.")
+    repeat_header: bool = Field(False, description="Repeat the header on subsequent pages.")
+
+    @model_validator(mode="after")
+    def validate_layout(self):
+        count = len(self.table_headers)
+        rows = len(self.table_rows) + 1
+        if any(len(row) != count for row in self.table_rows):
+            raise ValueError("Each row must match table_headers.")
+        for name in ("column_widths_cm", "column_weights", "column_alignments"):
+            values = getattr(self, name)
+            if values is not None and len(values) != count:
+                raise ValueError(f"{name} requires one value per column.")
+        if self.row_heights_cm is not None and len(self.row_heights_cm) != rows:
+            raise ValueError("row_heights_cm must include the header and every data row.")
+        if self.column_weights is not None and (self.column_widths_cm is not None or self.cell_widths_cm is not None):
+            raise ValueError("Use either column_weights or fixed widths.")
+        if self.cell_widths_cm is not None:
+            if len(self.cell_widths_cm) != rows:
+                raise ValueError("cell_widths_cm must include the header and every data row.")
+            total = sum(self.column_widths_cm) if self.column_widths_cm else None
+            for widths in self.cell_widths_cm:
+                if widths is None:
+                    if self.column_widths_cm is None:
+                        raise ValueError("Null rows require column_widths_cm.")
+                    continue
+                if len(widths) != count:
+                    raise ValueError("Each cell_widths_cm row requires one width per column.")
+                if total is not None and abs(sum(widths) - total) > 1e-6:
+                    raise ValueError("All rows must have the same total width.")
+                total = sum(widths)
+        return self
+
 
 class Image(BaseModel):
     id: str = Field(..., description="Unique file ID of the image. Use the `chat_context` tool to retrieve the IDs of images uploaded in the conversation chat. This allows the backend to download the image and include it in the document. Do not modify the ID format, as it must remain a unique string that identifies the uploaded image.")
@@ -103,17 +145,45 @@ elements_lit = Literal[
     "Table",
     "Image",
     "Equation"
-] 
+]
+
+
+ELEMENT_FIELDS: dict[elements_lit, str] = {
+    "ParagraphBody": "paragraph",
+    "ParagraphHeader": "header",
+    "ParagraphListItem": "list_item",
+    "Table": "table",
+    "Image": "image",
+    "Equation": "equation",
+}
+
+
 class DocumentElement(BaseModel):
-    # index_element: int = Field(..., description="Unique index across all document elements for global ordering in the document. Values must be unique integers starting from 1.")
-    type: elements_lit = Field(..., description="Specify exactly one of the following types: ParagraphBody, ParagraphHeader, ParagraphListItem, Table, Image, or Equation. Do not alter these literals, as it will cause backend failures.")
-    
+    type: elements_lit | None = Field(
+        default=None, description="Optional. Inferred from the single populated content field."
+    )
     paragraph: Optional[ParagraphBody] = Field(default=None, description=f"Use only when type='ParagraphBody'. Omit for any other type. {_fields_summary(ParagraphBody)}")
     header: Optional[ParagraphHeader] = Field(default=None, description=f"Use only when type='ParagraphHeader'. Omit for any other type. {_fields_summary(ParagraphHeader)}")
     list_item: Optional[ParagraphListItem] = Field(default=None, description=f"Use only when type='ParagraphListItem'. Omit for any other type. {_fields_summary(ParagraphListItem)}")
-    table: Optional[Table] = Field(default=None, description=f"Use only when type='Table'. Omit for any other type. {_fields_summary(Table)}")
+    table: Optional[Table] = Field(
+        default=None,
+        description="Use for type='Table'. Only table_headers and table_rows are required. Example: "
+        '{"table_headers":["Item","Price"],"table_rows":[["Tea","3"]],"column_weights":[3,1]}',
+    )
     image: Optional[Image] = Field(default=None, description=f"Use only when type='Image'. Omit for any other type. {_fields_summary(Image)}")
     equation: Optional[Equation] = Field(default=None, description=f"Use only when type='Equation'. Omit for any other type. {_fields_summary(Equation)}")
+
+    @model_validator(mode="after")
+    def resolve_type(self):
+        types = [kind for kind, field in ELEMENT_FIELDS.items() if getattr(self, field) is not None]
+        if len(types) != 1:
+            raise ValueError("Provide exactly one of paragraph, header, list_item, table, image or equation.")
+        expected = types[0]
+        if self.type is not None and self.type != expected:
+            raise ValueError(f"Expected type '{expected}' for field '{ELEMENT_FIELDS[expected]}'.")
+        self.type = expected
+        return self
+
 
 logger.info("=> Pydantic argument models loaded successfully.")
 

@@ -1,3 +1,4 @@
+from utils.word_table import add_word_table
 from docx import Document
 from docx.shared import Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -195,16 +196,17 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
         section_type = WD_SECTION_START.NEW_PAGE if page_break_requested else WD_SECTION_START.CONTINUOUS
         new_section = doc.add_section(start_type=section_type)
         sectPr = new_section._sectPr
-        cols = OxmlElement('w:cols')
+        cols = sectPr.find(qn('w:cols'))
+        if cols is None:
+            cols = OxmlElement('w:cols')
+            sectPr.append(cols)
         cols.set(qn('w:num'), str(columns_body))
-        sectPr.append(cols)
     elif page_break_requested:
         # Si no hay columnas pero sí salto, usamos salto manual
         doc.add_page_break()
     
     # Contadores para numeración automática de captions
     figure_counter = 1
-    table_counter = 1
     equation_counter = 1
     
     # Variable para acumular párrafos continuos
@@ -256,27 +258,8 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
         
         elif item_type == "Table" or "table_headers" in item:  # Table
             current_paragraph = None  # Reset paragraph
-            if not item.get("table_headers") or not item.get("table_rows"):
-                raise ValueError("Table must have table_headers and table_rows.")
-            caption_text = item.get("caption", f"Table {table_counter}: ")
-            if not item.get("caption"):
-                table_counter += 1
-            p = doc.add_paragraph(caption_text, style='Caption')
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            table = doc.add_table(rows=1, cols=len(item["table_headers"]))
-            table.style = 'Light List Accent 1'
-            hdr_cells = table.rows[0].cells
-            for i, hdr in enumerate(item["table_headers"]):
-                hdr_cells[i].text = hdr
-                for run in hdr_cells[i].paragraphs[0].runs:
-                    run.font.name = font
-            for row_data in item["table_rows"]:
-                row_cells = table.add_row().cells
-                for i, cell_data in enumerate(row_data):
-                    row_cells[i].text = cell_data
-                    for run in row_cells[i].paragraphs[0].runs:
-                        run.font.name = font
-        
+            add_word_table(doc, item, font, columns_body)
+
         elif item_type == "Image" or "id" in item:  # Image
             current_paragraph = None  # Reset paragraph
             try:

@@ -140,10 +140,7 @@ async def generate_word_structured(
     """Generates a Word document using provided metadata and body elements."""
     logger.info("Received request to generate Word document")
     try:
-        # Check the structure of the document body elements
         all_elements = generate_word_template_body_check(body)
-        if isinstance(all_elements, dict) and "error" in all_elements:
-            return dumps(all_elements, ensure_ascii=False)
        
         # headers
         request = build_request_context()

@@ -14,12 +14,14 @@ This tool is designed to generate Word documents for reports or academic papers.
 
 ### Guidelines for Document Elements:
 
-Each element in the `document_elements` list must include a `type` field with one of the following values:
+Provide exactly one content field per element. The server infers the type from that field. If you include `type`, use the matching value below.
 
 - `ParagraphBody`: Used for regular paragraphs. **Do not use this type for headers, lists, tables, images, or equations**, as the backend will fail to generate the document.
 - `ParagraphHeader`: Used for section headers.
 - `ParagraphListItem`: Used for list items. Note that list items do **not support Markdown formatting** for bold or italic text. Do not use this type for equations.
-- `Table`: Used for tables.
+- `Table`: Create editable Word tables. Put all settings directly inside `table`. Keep layout instructions out of the caption.
+  Example: `{"type":"Table","table":{"table_headers":["Item","Description","Price"],"table_rows":[["Tea","Green tea","3.00"]],"column_weights":[1,3,1],"column_alignments":["left","left","right"],"row_heights_cm":[1,null],"style":"Table Grid","repeat_header":true}}`
+  Use `column_weights` to fit the text area or `column_widths_cm` for fixed sizes. For different cell boundaries per row use e.g. `column_widths_cm: [3,8,3]` with `cell_widths_cm: [null,[4,7,3]]`. Include the header first in all per-row settings. Omit sizing to use Word's automatic layout.
 - `Image`: Used for images.
 - `Equation`: Used for equations.
 
