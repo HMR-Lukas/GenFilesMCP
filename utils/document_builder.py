@@ -9,6 +9,7 @@ import math2docx
 import os
 import numpy as np
 from utils.download_file import download_file
+from utils.web_image import download_web_image
 from utils.authorization import _get_bearer_token
 from utils.img_dimensions import img_dimensions
 import re
@@ -206,7 +207,6 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
         doc.add_page_break()
     
     # Contadores para numeración automática de captions
-    figure_counter = 1
     equation_counter = 1
     
     # Variable para acumular párrafos continuos
@@ -260,28 +260,31 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
             current_paragraph = None  # Reset paragraph
             add_word_table(doc, item, font, columns_body)
 
-        elif item_type == "Image" or "id" in item:  # Image
+        elif item_type == "Image" or "id" in item or "url" in item:
             current_paragraph = None  # Reset paragraph
+            web_url = item.get("url")
             try:
-                bearer_token = _get_bearer_token(request)
-                image_file = download_file(URL, bearer_token, item["id"])
+                if web_url:
+                    image_file = download_web_image(web_url)
+                else:
+                    image_file = download_file(URL, _get_bearer_token(request), item["id"])
                 if isinstance(image_file, dict) and "error" in image_file:
-                    raise ValueError(f"Error downloading image with ID {item['id']}: {image_file['error']['message']}")
+                    raise ValueError(image_file["error"]["message"])
                 if not image_file or (hasattr(image_file, 'getbuffer') and len(image_file.getbuffer()) == 0):
-                    raise ValueError(f"Downloaded image with ID {item['id']} is empty or invalid.")
+                    raise ValueError("Downloaded image is empty or invalid.")
                 img_width, img_height = img_dimensions(image_file, body_columns=columns_body)
                 doc.add_picture(image_file, width=Inches(img_width), height=Inches(img_height))
                 last_paragraph = doc.paragraphs[-1] 
                 last_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
             except Exception as e:
+                if web_url:
+                    raise
                 logger.warning(f"Failed to load image {item['id']}: {e}. Adding placeholder.")
                 doc.add_paragraph(f"[Image Placeholder: {item.get('caption', 'No caption')}]", style='Caption')
                 doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-            caption_text = item.get("caption", f"Figure {figure_counter}: ")
-            if not item.get("caption"):
-                figure_counter += 1
-            p = doc.add_paragraph(caption_text, style='Caption')
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if item.get("caption"):
+                p = doc.add_paragraph(item["caption"], style='Caption')
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         
         elif item_type == "Equation" or "latex" in item:  # Equation
             current_paragraph = None  # Reset paragraph

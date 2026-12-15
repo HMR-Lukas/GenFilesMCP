@@ -22,7 +22,7 @@ Provide exactly one content field per element. The server infers the type from t
 - `Table`: Create editable Word tables. Put all settings directly inside `table`. Keep layout instructions out of the caption.
   Example: `{"type":"Table","table":{"table_headers":["Item","Description","Price"],"table_rows":[["Tea","Green tea","3.00"]],"column_weights":[1,3,1],"column_alignments":["left","left","right"],"row_heights_cm":[1,null],"style":"Table Grid","repeat_header":true}}`
   Use `column_weights` to fit the text area or `column_widths_cm` for fixed sizes. For different cell boundaries per row use e.g. `column_widths_cm: [3,8,3]` with `cell_widths_cm: [null,[4,7,3]]`. Include the header first in all per-row settings. Omit sizing to use Word's automatic layout.
-- `Image`: Used for images.
+- `Image`: Embed a user-provided direct image link as `{"type":"Image","image":{"url":"https://example.org/photo.jpg","caption":"Photo"}}`. Copy the link exactly, including its query string. Skip chat_context for URLs. For a chat upload use `{"image":{"id":"uploaded-file-id"}}`. Supply exactly one source. Captions are optional.
 - `Equation`: Used for equations.
 
 The final goal of this tool is to create a well-structured Word document, prioritizing the selection of the best logical order for the document and the correct element types so that the user can obtain a professionally formatted document that is easy to read and ready to be shared or published.

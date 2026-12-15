@@ -5,6 +5,7 @@ from docx import Document
 from utils.logger import get_logger
 
 from utils.download_file import download_file
+from utils.web_image import download_web_image
 from utils.upload_file import upload_file
 from utils.knowledge import create_knowledge
 from utils.get_user_id import get_user_id
@@ -214,7 +215,10 @@ def generate_word(python_script, file_name, images_list, ctx, URL, ENABLE_CREATE
             logger.info(f"Received {len(images_list)} images for DOCX generation.")
 
         # download images
-        for idx, image in enumerate(images_list):
+        for image in images_list:
+            if image.lower().startswith(("https://", "http://")):
+                images.append(download_web_image(image))
+                continue
             image_file = download_file(URL, _get_bearer_token(ctx), image)
             if isinstance(image_file, dict) and "error" in image_file:
                 return {"error": {"message": f"Error downloading image with ID {image}: {image_file['error']['message']}"}}

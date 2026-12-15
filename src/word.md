@@ -1,5 +1,7 @@
 Generate a Word document using a Python script. Returns a markdown hyperlink for downloading the generated file.
 
+Pass user-provided direct public image URLs or uploaded image IDs in `images_list` in display order. Use the preloaded buffers in the script. Skip chat_context for URLs.
+
 Template structure:
 ```python
 # Allowed packages

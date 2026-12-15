@@ -76,8 +76,17 @@ class Table(BaseModel):
 
 
 class Image(BaseModel):
-    id: str = Field(..., description="Unique file ID of the image. Use the `chat_context` tool to retrieve the IDs of images uploaded in the conversation chat. This allows the backend to download the image and include it in the document. Do not modify the ID format, as it must remain a unique string that identifies the uploaded image.")
-    caption: str = Field(..., description="Caption for the image. Captions should be brief and concise. For example: 'Figure 1: Diagram of the experimental setup.'")
+    id: str | None = Field(None, pattern=r"^[\w-]+$", description="Uploaded Open WebUI image ID from chat_context.")
+    url: str | None = Field(None, min_length=1, description="Direct public HTTP(S) image URL supplied by the user.")
+    caption: str = Field("", description="Optional caption below the image.")
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        if (self.id is None) == (self.url is None):
+            raise ValueError("Provide exactly one image source, either id or url.")
+        if self.url and not self.url.lower().startswith(("https://", "http://")):
+            raise ValueError("An image URL must start with https:// or http://.")
+        return self
     
 class Equation(BaseModel):
     latex: str = Field(..., description="Required LaTeX expression, for example: E = mc^{2}")
@@ -170,7 +179,7 @@ class DocumentElement(BaseModel):
         description="Use for type='Table'. Only table_headers and table_rows are required. Example: "
         '{"table_headers":["Item","Price"],"table_rows":[["Tea","3"]],"column_weights":[3,1]}',
     )
-    image: Optional[Image] = Field(default=None, description=f"Use only when type='Image'. Omit for any other type. {_fields_summary(Image)}")
+    image: Optional[Image] = Field(default=None, description="Use either url for a direct image link or id for an upload. Caption is optional.")
     equation: Optional[Equation] = Field(default=None, description=f"Use only when type='Equation'. Omit for any other type. {_fields_summary(Equation)}")
 
     @model_validator(mode="after")

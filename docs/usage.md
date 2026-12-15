@@ -20,7 +20,21 @@ This alpha version includes both DOCX generation approaches. The examples below 
   <img src="../img/NewDocxGen.png" alt="Generating DOCX Example" />
 </p>
 
-This new version can include images embedded directly into the generated Word document, sourced from chat uploads. This allows for richer, visual content in the documents without relying on external links.
+Both Word modes embed chat uploads and public web images directly in the DOCX so they remain visible offline.
+
+#### Embed a web image
+
+> Create a Word document introducing Python. Embed https://www.python.org/static/community_logos/python-logo.png below the heading and add the caption “Python logo”.
+
+Use a direct HTTP or HTTPS link on the default port. The server follows up to three redirects and accepts PNG, JPEG, GIF, WebP and BMP files up to 10 MiB and 25 megapixels each. Animated images use the first frame. Links to HTML pages, private networks or sites requiring a login will fail. The server sends no Open WebUI credentials to the image host.
+
+In `generate_word_structured`, provide exactly one source per image. A URL needs no upload or `chat_context` call.
+
+```json
+{"type":"Image","image":{"url":"https://www.python.org/static/community_logos/python-logo.png","caption":"Python logo"}}
+```
+
+For chat uploads use `{"image":{"id":"uploaded-file-id"}}`. In script mode, pass URLs and upload IDs together in `images_list` in the order the script expects.
 
 <p align="center">
   <img src="../img/new_docx_example.png" alt="Generating DOCX Example" />
