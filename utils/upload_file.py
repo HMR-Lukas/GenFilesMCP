@@ -23,6 +23,7 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
     """
     # MIME type mapping
     mime_types = {
+        'pdf': 'application/pdf',
         'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -92,4 +93,4 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
             },
             indent=4,
             ensure_ascii=False
-        ), response.json() 
+        ), response.json()

@@ -1,5 +1,4 @@
-from pydantic import BaseModel
-from typing import List
+from typing import List, Literal
 from pydantic import Field, BaseModel
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
@@ -12,11 +11,20 @@ from utils.pydantic_models_arguments import (
 logger = get_logger(__name__)
 
 # --- Request Models for API Endpoints ---
-class GeneratePowerPointRequest(BaseModel):
+OutputFormat = Literal["original", "pdf", "both"]
+
+
+class OfficeOutput(BaseModel):
+    output_format: OutputFormat = Field(
+        default="original", description="Return the editable Office file, only a PDF, or both download links."
+    )
+
+
+class GeneratePowerPointRequest(OfficeOutput):
     python_script: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["python_script"])
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
 
-class GenerateExcelRequest(BaseModel):
+class GenerateExcelRequest(OfficeOutput):
     python_script: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["python_script"])
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
 
@@ -24,7 +32,7 @@ class GenerateMarkdownRequest(BaseModel):
     python_script: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["python_script"])
     file_name: str = Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])
  
-class DocxBodyElements(BaseModel):
+class DocxBodyElements(OfficeOutput):
     document_cover: Cover = Field(description="This argument defines the cover page of the document. Set page_break to True for generating general reports and False for academic papers. Backend is able to center the cover page content automatically so no need to add extra spaces or new lines.")
     columns_body: int = Field(description="This argument defines the number of columns in the document body. Set to 1 for single column or 2 for double column layout for academic papers.")
     document_elements: List[DocumentElement] = Field(description="Ordered document elements. Provide exactly one content field per element (paragraph, header, list_item, table, image, equation). The optional type must match that field.")

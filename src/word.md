@@ -1,5 +1,7 @@
 Generate a Word document using a Python script. Returns a markdown hyperlink for downloading the generated file.
 
+Set `output_format` to `original` for DOCX (default), `pdf` for PDF only or `both` for both files. Always write a DOCX to the buffer. The server converts it and returns the requested links. Preserve all links.
+
 Pass user-provided direct public image URLs or uploaded image IDs in `images_list` in display order. Use the preloaded buffers in the script. Skip chat_context for URLs.
 
 Template structure:

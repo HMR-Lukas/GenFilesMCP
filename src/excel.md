@@ -1,5 +1,7 @@
 Generate an Excel workbook using a Python script. Returns a markdown hyperlink for downloading the generated file.
 
+Set `output_format` to `original` for XLSX (default), `pdf` for PDF only or `both` for both files. Always write an XLSX to the buffer. For PDF export, set print areas and fit wide tables to the page. Return all download links unchanged.
+
 Template structure:
 ```python
 # Allowed packages

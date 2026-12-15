@@ -1,5 +1,7 @@
 Generate a PowerPoint presentation using a Python script. Returns a markdown hyperlink for downloading the generated file.
 
+Set `output_format` to `original` for PPTX (default), `pdf` for PDF only or `both` for both files. Always write a PPTX to the buffer. The server converts it and returns the requested links. Preserve all links.
+
 Template structure:
 ```python
 # Allowed packages

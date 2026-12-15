@@ -86,8 +86,8 @@ class WebImageTests(unittest.TestCase):
     def test_script_mode_preserves_source_order(self):
         with patch("tools.docx_tool.download_web_image", return_value=picture("JPEG")), \
              patch("tools.docx_tool.download_file", return_value=picture()), \
-             patch("tools.docx_tool.get_user_id", return_value="user"), \
-             patch("tools.docx_tool.upload_file", return_value=({"ok": True}, {})):
+             patch("utils.office_export.get_user_id", return_value="user"), \
+             patch("utils.office_export.upload_file", return_value=({"ok": True}, {})):
             script = "assert images[0].read(2) == b'\\xff\\xd8' and images[1].read(4) == b'\\x89PNG'"
             result = generate_word(script, "demo", [URL, "abc"], {}, "owui", False, "")
             self.assertEqual(result, {"ok": True})

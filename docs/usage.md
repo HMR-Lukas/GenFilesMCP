@@ -2,6 +2,7 @@
 
 ## Table of Contents
 
+- [PDF export](#pdf-export)
 - [Example 1: Generating a DOCX file](#example-1-generating-a-docx-file)
   - [Results Summary](#results-summary-📊)
   - [Models that support images](#models-that-support-images)
@@ -9,6 +10,22 @@
 - [Example 2: Generating a XLSX file](#example-2-generating-a-xlsx-file)
 - [Example 3: Generating a PPTX file](#example-3-generating-a-pptx-file)
 - [Example 4: Reviewing a DOCX file with comments](#example-4-reviewing-a-docx-file-with-comments)
+
+### PDF export
+
+> Create a price list with five products and a table. Give me both the editable Word document and a PDF.
+
+The Word, Excel and PowerPoint generators accept `output_format`. Set it alongside `file_name` in the tool arguments. In structured requests both fields belong inside `body`.
+
+| Value | Files uploaded to Open WebUI |
+| --- | --- |
+| `original` (default) | DOCX, XLSX or PPTX |
+| `pdf` | PDF only |
+| `both` | Original and PDF with separate download links |
+
+For an existing file, attach it to a saved chat and ask “Convert the attached presentation to PDF without changing the slides.” The model can use [chat_context](installation.md#chat-attachments-over-mcp) to find the upload, then call `export_pdf` with its `file_id` and full `file_name`, including the extension. The original stays in place. Password-protected and macro-enabled files are unsupported.
+
+The Docker image includes LibreOffice. Outside Docker, install LibreOffice with Writer, Calc and Impress and put `libreoffice` or `soffice` on the server PATH. Rendering uses the server's installed fonts and worksheet print settings. Layout may differ from Microsoft Office. Allow PDF uploads in Open WebUI if you restrict file extensions.
 
 ### Example 1: Generating a DOCX file
 

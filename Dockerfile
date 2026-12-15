@@ -4,10 +4,13 @@ FROM python:3.13-slim-bookworm
 # Copy the UV binary from an external container to the /bin directory
 COPY --from=ghcr.io/astral-sh/uv:0.10.4 /uv /uvx /bin/
 
-# Install system dependencies including pandoc
+# Provide metric-compatible substitutes for Times New Roman, Arial, Calibri and Cambria.
 RUN apt-get update && apt-get install -y \
     libreoffice \
     libreoffice-writer \
+    fonts-liberation2 \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
     --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 

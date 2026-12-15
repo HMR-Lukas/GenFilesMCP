@@ -11,6 +11,7 @@ This tool is designed to generate Word documents for reports or academic papers.
 - `columns_body`: Specifies the number of columns in the document body. Acceptable values are `1` or `2`.
 - `document_elements`: An ordered list of elements that make up the document body.
 - `file_name`: The name of the output file (without the file extension).
+- `output_format`: Use `pdf` for PDF only, `both` for DOCX and PDF, or `original` for DOCX (default). Return all download links unchanged.
 
 ### Guidelines for Document Elements:
 

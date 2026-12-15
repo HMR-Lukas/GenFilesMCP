@@ -7,6 +7,7 @@ from utils.logger import get_logger
 from utils.download_file import download_file
 from utils.web_image import download_web_image
 from utils.upload_file import upload_file
+from utils.office_export import publish_office
 from utils.knowledge import create_knowledge
 from utils.get_user_id import get_user_id
 from utils.authorization import _get_bearer_token
@@ -131,7 +132,7 @@ def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
 
-def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name):
+def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original"):
     """
     Generate a Word document from metadata and a list of sections.
 
@@ -159,49 +160,14 @@ def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name,
         from utils.document_builder import build_docx_from_dict
         buffer = build_docx_from_dict(doc_full, buffer, request, URL)
         
-        # Upload the file
-        bearer_token = _get_bearer_token(request) 
-        if bearer_token:
-            logger.info("=> Received authorization header")
-        else:
-            logger.debug("=> Authorization header not present")
-
-        user_id = get_user_id(URL, bearer_token)
-        if not user_id:
-            return dumps({"error": {"message": "Error obtaining user id from token"}}, indent=4, ensure_ascii=False)
-
-        response, request_data = upload_file(
-            url=URL, 
-            token=bearer_token, 
-            file_data=buffer,
-            filename=file_name,
-            file_type="docx"
-        )
-
-        if "file_path_download" in response and ENABLE_CREATE_KNOWLEDGE:
-            create_knowledge_status = create_knowledge(
-                url=URL,
-                token=bearer_token,
-                file_id=request_data['id'], 
-                user_id=user_id,
-                knowledge_name=knowledge_name
-            )
-            if create_knowledge_status:
-                logger.info("=> Knowledge base updated successfully.")
-            else:
-                logger.error("=> Error creating or updating knowledge base")
-        elif "error" in response:
-            logger.error("=> Error uploading the file.")
-        else:
-            logger.info("=> Skipping knowledge creation because ENABLE_CREATE_KNOWLEDGE is false")
-
-        return response
+        return publish_office(buffer, "docx", file_name, request, URL,
+                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format)
 
     except Exception as e:
         logger.error("=> An unknown error occurred during DOCX document generation.")
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
 
-def generate_word(python_script, file_name, images_list, ctx, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name):
+def generate_word(python_script, file_name, images_list, ctx, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original"):
     """
     Generate a Word document using an AI-generated Python script.
 
@@ -233,45 +199,9 @@ def generate_word(python_script, file_name, images_list, ctx, URL, ENABLE_CREATE
         except Exception as exec_e:
             return {"error": {"message": f"Error executing script: {str(exec_e)}"}}
 
-        buffer.seek(0)
+        return publish_office(buffer, "docx", file_name, ctx, URL,
+                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format)
 
-        bearer_token = _get_bearer_token(ctx)
-        if bearer_token:
-            logger.info("Received authorization header")
-        else:
-            logger.debug("Authorization header not present")
-
-        user_id = get_user_id(URL, bearer_token)
-        if not user_id:
-            return dumps({"error": {"message": "Error obtaining user id from token"}}, indent=4, ensure_ascii=False)
-
-        response, request_data = upload_file(
-            url=URL, 
-            token=bearer_token, 
-            file_data=buffer,
-            filename=file_name,
-            file_type="docx"
-        )
-
-        if "file_path_download" in response and ENABLE_CREATE_KNOWLEDGE:
-            create_knowledge_status = create_knowledge(
-                url=URL,
-                token=bearer_token,
-                file_id=request_data['id'],
-                user_id=user_id,
-                knowledge_name=knowledge_name
-            )
-            if create_knowledge_status:
-                logger.info("Knowledge base updated successfully.")
-            else:
-                logger.error("Error creating or updating knowledge base")
-        elif "error" in response:
-            logger.error("Error uploading the file.")
-        else:
-            logger.info("Skipping knowledge creation because ENABLE_CREATE_KNOWLEDGE is false")
-
-        return response 
-    
     except Exception as e:
         return dumps(
             {

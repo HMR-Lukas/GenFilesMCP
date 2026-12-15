@@ -10,6 +10,7 @@ from fastmcp.server.dependencies import get_http_headers
 import uvicorn
 
 # Utilities
+from utils.office_export import export_uploaded_pdf
 from utils.logger import configure_logging, get_logger
 configure_logging()
 from utils.load_md_templates import load_md_templates
@@ -17,6 +18,7 @@ from utils.register_tools import register_word_tool
 from utils.argument_descriptions import SERVER_BANNER, MCP_SERVER_NAME, SERVER_VERSION, ARGUMENT_DESCRIPTIONS
 from utils.generate_word_template_body_check import generate_word_template_body_check
 from utils.pydantic_models_endpoints import (
+    OutputFormat,
     GeneratePowerPointRequest,
     GenerateExcelRequest,
     GenerateMarkdownRequest,
@@ -77,7 +79,7 @@ if MCP_TRANSPORT == "streamable-http":
     title = "Generate PowerPoint",
     description = POWERPOINT_TEMPLATE
 )
-async def generate_powerpoint(
+def generate_powerpoint(
     body: GeneratePowerPointRequest
 ):
     """Generates a PowerPoint presentation using a provided Python script."""
@@ -92,7 +94,8 @@ async def generate_powerpoint(
             request,
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
-            KNOWLEDGE_COLLECTION_NAME
+            KNOWLEDGE_COLLECTION_NAME,
+            body.output_format
         )
     except Exception as e:
         logger.error(f"Error generating PowerPoint presentation: {e}")
@@ -103,7 +106,7 @@ async def generate_powerpoint(
     title = "Generate Excel",
     description = EXCEL_TEMPLATE
 )
-async def generate_excel(
+def generate_excel(
     body: GenerateExcelRequest
 ):
     """Generates an Excel workbook using a provided Python script."""
@@ -117,7 +120,8 @@ async def generate_excel(
             request,
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
-            KNOWLEDGE_COLLECTION_NAME
+            KNOWLEDGE_COLLECTION_NAME,
+            body.output_format
         )
     except Exception as e:
         logger.error(f"Error generating Excel workbook: {e}")
@@ -147,7 +151,7 @@ async def generate_markdown(
         logger.error(f"Error generating Markdown document: {e}")
         return dumps({"error": "An error occurred while generating the Markdown document."}, ensure_ascii=False)
 
-async def generate_word_structured(
+def generate_word_structured(
     body: DocxBodyElements
 ):
     """Generates a Word document using provided metadata and body elements."""
@@ -165,16 +169,19 @@ async def generate_word_structured(
             request,
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
-            KNOWLEDGE_COLLECTION_NAME
+            KNOWLEDGE_COLLECTION_NAME,
+            body.output_format
         )
     except Exception as e:
         logger.error(f"Error generating Word document: {e}")
         return dumps({"error": "An error occurred while generating the Word document."}, ensure_ascii=False)
 
-async def generate_word(
+def generate_word(
     python_script: Annotated[str, Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["python_script"])],
     file_name: Annotated[str, Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["file_name"])],
-    images_list: Annotated[List[str], Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["images_list"])] = []):
+    images_list: Annotated[List[str], Field(description=ARGUMENT_DESCRIPTIONS["common_args"]["images_list"])] = [],
+    output_format: OutputFormat = "original",
+):
     """
     Generate a Word document using the provided AI-generated Python script. The images_list argument provides a list of 
     image file IDs to be included in the document.
@@ -188,7 +195,8 @@ async def generate_word(
         request,
         OWUI_URL,
         ENABLE_CREATE_KNOWLEDGE,
-        KNOWLEDGE_COLLECTION_NAME
+        KNOWLEDGE_COLLECTION_NAME,
+        output_format
     )
 
 
@@ -200,6 +208,16 @@ register_word_tool(
     generate_word_structured=generate_word_structured,
     generate_word=generate_word,
 )
+
+
+@mcp.tool(name="export_pdf", title="Export an Office file to PDF")
+def export_pdf(
+    file_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$", description="Open WebUI file ID from chat_context or a download link.")],
+    file_name: Annotated[str, Field(pattern=r"^[^/\\]+$", description="Original filename including .docx, .xlsx or .pptx.")],
+):
+    """Convert an existing Word, Excel or PowerPoint file to PDF without regenerating it."""
+    return export_uploaded_pdf(file_id, file_name, build_request_context(), OWUI_URL,
+                               ENABLE_CREATE_KNOWLEDGE, KNOWLEDGE_COLLECTION_NAME)
 
 
 @mcp.tool(
