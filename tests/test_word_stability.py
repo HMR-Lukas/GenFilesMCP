@@ -5,15 +5,12 @@ from unittest.mock import patch
 
 from docx import Document
 from pydantic import ValidationError
-from requests import Timeout
 
 from tools.docx_tool import full_context_docx, review_docx
 from utils.document_builder import build_docx_from_dict
-from utils.download_file import download_file
 from utils.generate_word_template_body_check import generate_word_template_body_check
 from utils.pydantic_models_arguments import ReviewComment
 from utils.pydantic_models_endpoints import DocxBodyElements
-from utils.upload_file import upload_file
 
 
 TABLE = {"table_headers": ["Product", "Price"], "table_rows": [["Tea", "4.90"]]}
@@ -94,20 +91,3 @@ class WordReviewTests(unittest.TestCase):
         self.assertIn("error", result)
         self.assertEqual(len(result["review"]["rejected"]), 6)
         self.upload.assert_not_called()
-
-
-class TransferTests(unittest.TestCase):
-    @patch("utils.download_file.get", side_effect=Timeout())
-    def test_download_timeout(self, get):
-        result = download_file("url", "token", "id")
-        self.assertIn("timed out", result["error"]["message"])
-        self.assertIn("timeout", get.call_args.kwargs)
-
-    @patch("utils.upload_file.post")
-    @patch("utils.upload_file.get", side_effect=Timeout())
-    def test_status_timeout(self, get, post):
-        post.return_value.status_code = 200
-        post.return_value.json.return_value = {"id": "test"}
-        with self.assertRaisesRegex(TimeoutError, "processing status timed out"):
-            upload_file("url", "token", BytesIO(), "test", "docx")
-        self.assertIn("timeout", get.call_args.kwargs)

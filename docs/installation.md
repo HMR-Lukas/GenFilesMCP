@@ -321,9 +321,4 @@ The MCP reads `GET /api/v1/chats/{id}` using the caller's session. It returns na
 
 ### System Prompt for your AI Assistant
 
-For optimal results, create a custom agent in Open Web UI:
-
-1. Create a new agent called **AI Assistant**
-2. Use this system prompt for the agent `example/systemprompt.md`
-3. Set temperature to `0.5` for balanced creativity and accuracy
-4. Enable Tools for the agent and select the GenFiles MCP Server, making sure to choose `Native Mode (Built-in function calling)` for better integration.
+Enable the GenFiles MCP connection for your model and select native tool calling. You can optionally adapt the [sample system prompt](../example/openwebui/system-prompt.md). Try one of the [example workflows](../example/README.md) in a saved chat.

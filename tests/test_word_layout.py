@@ -173,3 +173,15 @@ class WordLayoutTests(unittest.TestCase):
             build([CONTENT[1]], layout={"table_of_contents": True})
         with self.assertRaises(ValidationError):
             build(layout={"accent_color": "red"})
+
+    def test_watermark_and_orientation_changes(self):
+        elements = [
+            {"paragraph": {"text": "First"}},
+            {"section_break": {"orientation": "landscape"}},
+            {"paragraph": {"text": "Wide"}},
+            {"section_break": {"orientation": "portrait"}},
+            {"paragraph": {"text": "Last"}},
+        ]
+        doc = Document(build(elements, layout={"watermark": {"text": "ENTWURF"}, "page_numbers": True}))
+        self.assertEqual([s.page_width > s.page_height for s in doc.sections], [False, True, False])
+        self.assertIn("ENTWURF", doc.sections[0].header._element.xml)

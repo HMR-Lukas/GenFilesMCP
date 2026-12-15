@@ -2,7 +2,7 @@
 
 ## Fill a DOCX
 
-Try the [sample quotation](../example/Angebot-Vorlage.docx). Upload it in Open WebUI or save it in the design library. Use `fill_word_template` to keep the document body, tables, headers and footers. For a new document that only borrows a design, use `generate_word_structured` with `layout.template_name`.
+Try the [sample quotation](../example/word/Angebot-Vorlage.docx). Upload it in Open WebUI or save it in the design library. Use `fill_word_template` to keep the document body, tables, headers and footers. For a new document that only borrows a design, use `generate_word_structured` with `layout.template_name`.
 
 First send this tool body, substituting the actual file ID.
 

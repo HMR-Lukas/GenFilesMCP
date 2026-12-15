@@ -1,6 +1,6 @@
 # Design Word documents
 
-Enable `generate_word_structured` and refresh the GenFiles connection in Open WebUI. Ask for the layout in ordinary language, or use the [complete example request](../example/word-layout.json) as the tool's `body`.
+Enable `generate_word_structured` and refresh the GenFiles connection in Open WebUI. Ask for the layout in ordinary language, or use the [complete example request](../example/word/word-layout.json) as the tool's `body`.
 
 > Create an A4 price list for five coffees without a cover. Use the editorial preset, dark brown headings, a right-aligned price column, alternating cream rows and a numbered footer. Highlight the lowest price in bold. Give me the editable Word file and the PDF.
 

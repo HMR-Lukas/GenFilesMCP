@@ -9,8 +9,10 @@ from pydantic import ValidationError
 
 from utils.document_builder import build_docx_from_dict
 from utils.generate_word_template_body_check import generate_word_template_body_check
-from utils.pydantic_models_arguments import DocumentElement, Table
+from utils.pydantic_models_arguments import DocumentElement, Table, WordEdit
 from utils.pydantic_models_endpoints import DocxBodyElements
+from utils.word_edit import edit_document
+from utils.word_review import list_blocks
 
 
 DATA = dict(table_headers=["Artikel", "Beschreibung", "Preis"],
@@ -102,3 +104,18 @@ class TableTests(unittest.TestCase):
                         dict(cell_widths_cm=[[1]*3, [2]*3, [1]*3])]:
             with self.subTest(options=options), self.assertRaises(ValidationError):
                 Table.model_validate({**DATA, **options})
+
+    def test_overlapping_merges_are_invalid(self):
+        region = {"row": 1, "column": 0, "end_row": 2}
+        with self.assertRaises(ValidationError):
+            Table(**DATA, merge_cells=[region, region])
+
+    def test_vertical_merge_continuation_is_read_only(self):
+        src = build({"merge_cells": [{"row": 1, "column": 0, "end_row": 2}], "cell_padding_cm": 0.2})
+        doc = Document(src)
+        self.assertTrue(doc.tables[0].cell(1, 0)._tc.xpath('./w:tcPr/w:tcMar'))
+        block = next(b for b in list_blocks(doc) if b['type'] == 'table')
+        continuation = block['rows'][2][0]
+        self.assertTrue(continuation['read_only'])
+        with self.assertRaisesRegex(ValueError, 'top cell'):
+            edit_document(src, [WordEdit(cell=continuation['cell'], text='Changed')])
