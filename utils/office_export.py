@@ -1,7 +1,6 @@
 """Publish editable Office files and PDF exports to Open WebUI."""
 
 import json
-import os
 import shutil
 import subprocess
 from io import BytesIO
@@ -19,6 +18,7 @@ from utils.knowledge import create_knowledge
 from utils.logger import get_logger
 from utils.upload_file import upload_file
 from utils.word_pdf import prepare_word_pdf
+from utils.pdf_inspection import inspect_pdf, worker_command
 
 logger = get_logger(__name__)
 _conversion = BoundedSemaphore(1)
@@ -45,16 +45,11 @@ def _convert(source, extension, user_id):
         document = root / f"source.{extension}"
         prepared = prepare_word_pdf(source) if extension == "docx" else source
         document.write_bytes(prepared.getvalue())
-        prefix = []
-        env = font_environment(root, user_id)
-        if os.getenv("GENFILES_OFFLINE_PDF") == "1":
-            prefix = ["/usr/bin/python3", "-I", str(Path(__file__).with_name("offline_pdf.py"))]
-            env = {"HOME": directory, "TMPDIR": directory, "PATH": os.defpath,
-                   "LANG": "C.UTF-8", "FONTCONFIG_FILE": env["FONTCONFIG_FILE"]}
+        command, env = worker_command([binary], root, font_environment(root, user_id))
         # A separate profile prevents concurrent conversions sharing a running instance.
         try:
             subprocess.run(
-                prefix + [binary, f"-env:UserInstallation={(root / 'profile').as_uri()}",
+                command + [f"-env:UserInstallation={(root / 'profile').as_uri()}",
                  "--headless", "--norestore", "--convert-to", "pdf",
                  "--outdir", directory, str(document)],
                 check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -72,7 +67,7 @@ def _convert(source, extension, user_id):
 
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
-                   output_format="original"):
+                   output_format="original", quality_check=False):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -81,10 +76,24 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
 
     formats = {"original": [extension], "pdf": ["pdf"], "both": [extension, "pdf"]}
     results = {}
+    pdf = preview = None
+    pdf_error = None
+    owner = user_id if isinstance(request.get("headers"), dict) else None
+    if quality_check:
+        try:
+            pdf = convert_to_pdf(source, extension, owner)
+            results["quality"], preview = inspect_pdf(pdf, source, extension)
+        except Exception as exc:
+            logger.warning("Quality check failed (%s)", type(exc).__name__)
+            pdf_error = "PDF conversion failed." if pdf is None else None
+            results["quality"] = {"status": "unavailable", "reason": pdf_error or "PDF inspection failed."}
     for kind in formats[output_format]:
         try:
-            owner = user_id if isinstance(request.get("headers"), dict) else None
-            data = convert_to_pdf(source, extension, owner) if kind == "pdf" else source
+            data = source
+            if kind == "pdf":
+                if pdf_error:
+                    raise RuntimeError(pdf_error)
+                data = pdf if pdf is not None else convert_to_pdf(source, extension, owner)
             data.seek(0)
             data.name = f"{filename}.{kind}"
             response, metadata = upload_file(
@@ -101,13 +110,56 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
                                  user_id=user_id, knowledge_name=knowledge_name)
             except Exception:
                 logger.exception("Could not add %s to knowledge collection", kind)
-        if output_format != "both":
+        if output_format != "both" and not quality_check:
             return response
         results[kind] = result
+    if preview is not None:
+        _attach_preview(results["quality"], preview, url, token, filename)
+    if output_format != "both":
+        return json.dumps({**results[kind], "quality": results["quality"]}, ensure_ascii=False)
     return json.dumps(results, ensure_ascii=False)
 
 
-def export_uploaded_pdf(file_id, file_name, request, url, enable_knowledge, knowledge_name):
+def _attach_preview(report, preview, url, token, filename):
+    try:
+        response, _ = upload_file(url=url, token=token, file_data=preview,
+                                  filename=f"{filename}_preview", file_type="png")
+        result = json.loads(response) if isinstance(response, str) else response
+        if "url" not in result:
+            raise ValueError("No preview URL")
+        report["preview"] = result
+    except Exception:
+        report["unverified"].append("preview_upload_failed")
+        if report["status"] == "no_issues_detected":
+            report["status"] = "partial"
+
+
+def inspect_uploaded(file_id, file_name, request, url, preview_page=None, compare_pdf_id=None):
+    filename, _, extension = file_name.rpartition(".")
+    extension = extension.lower()
+    if not filename or extension not in (*PARTS, "pdf"):
+        raise ValueError("Provide the original DOCX, XLSX, PPTX or PDF filename.")
+    if extension == "pdf" and compare_pdf_id:
+        raise ValueError("For comparisons use the Office file as the source.")
+    token = _get_bearer_token(request)
+    source = download_file(url, token, file_id)
+    if isinstance(source, dict):
+        return source
+    if extension == "pdf":
+        pdf, source = source, None
+    elif compare_pdf_id:
+        pdf = download_file(url, token, compare_pdf_id)
+        if isinstance(pdf, dict):
+            return pdf
+    else:
+        owner = current_owner.get() if isinstance(request.get("headers"), dict) else None
+        pdf = convert_to_pdf(source, extension, owner)
+    report, preview = inspect_pdf(pdf, source, extension, preview_page)
+    _attach_preview(report, preview, url, token, filename)
+    return report
+
+
+def export_uploaded_pdf(file_id, file_name, request, url, enable_knowledge, knowledge_name, quality_check=False):
     filename, _, extension = file_name.rpartition(".")
     if not filename or extension.lower() not in PARTS:
         return {"error": {"message": "Provide the full filename including .docx, .xlsx or .pptx."}}
@@ -115,4 +167,4 @@ def export_uploaded_pdf(file_id, file_name, request, url, enable_knowledge, know
     if isinstance(source, dict):
         return source
     return publish_office(source, extension.lower(), filename, request, url,
-                          enable_knowledge, knowledge_name, "pdf")
+                          enable_knowledge, knowledge_name, "pdf", quality_check)

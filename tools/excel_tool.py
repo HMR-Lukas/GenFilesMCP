@@ -7,7 +7,7 @@ from openpyxl.styles import Font, PatternFill
 from utils.office_export import publish_office
 
 
-def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_name, output_format="original"):
+def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_name, output_format="original", quality_check=False):
     book = Workbook()
     book.remove(book.active)
     for spec in sheets:
@@ -28,4 +28,4 @@ def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_
     buffer = BytesIO()
     book.save(buffer)
     buffer.seek(0)
-    return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name, output_format)
+    return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name, output_format, quality_check)

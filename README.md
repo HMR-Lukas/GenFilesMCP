@@ -4,6 +4,8 @@
 
 [Export Word, Excel and PowerPoint files to PDF](docs/usage.md#pdf-export)
 
+[Check exported documents and preview pages](docs/quality-checks.md)
+
 [Edit paragraphs and table cells in a Word document](docs/usage.md#edit-a-word-document)
 
 [Design Word documents with presets, optional covers and uploaded templates](docs/word-layout.md)

@@ -18,6 +18,7 @@ OutputFormat = Literal["original", "pdf", "both"]
 
 
 class OfficeOutput(BaseModel):
+    quality_check: bool = Field(False, description="Render and compare before upload. Include a quality report and PNG preview on request.")
     output_format: OutputFormat = Field(
         default="original", description="Return the editable Office file, only a PDF, or both download links."
     )

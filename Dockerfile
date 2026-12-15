@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Validate downloaded fonts before exposing them to fontconfig or LibreOffice.
-RUN apt-get update && apt-get install -y --no-install-recommends opentype-sanitizer python3-seccomp \
+RUN apt-get update && apt-get install -y --no-install-recommends opentype-sanitizer python3-seccomp poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Set the working directory inside the container

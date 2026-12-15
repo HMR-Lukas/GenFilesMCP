@@ -6,7 +6,7 @@ from pptx.util import Inches
 from utils.office_export import publish_office
 
 
-def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name, output_format="original"):
+def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name, output_format="original", quality_check=False):
     deck = Presentation()
     deck.slide_width = Inches(13.333)
     for spec in slides:
@@ -19,4 +19,4 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
     buffer = BytesIO()
     deck.save(buffer)
     buffer.seek(0)
-    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name, output_format)
+    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name, output_format, quality_check)

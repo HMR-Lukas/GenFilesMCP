@@ -63,7 +63,7 @@ def edit_docx(body, request, url, enable_knowledge, knowledge_name):
         logger.exception("Could not edit DOCX")
         return {"error": {"message": "Could not edit this DOCX. Check the original file.", "uploaded": False}}
     return publish_office(result, "docx", f"{Path(body.file_name).stem}_edited", request, url,
-                          enable_knowledge, knowledge_name, body.output_format)
+                          enable_knowledge, knowledge_name, body.output_format, body.quality_check)
 
 
 def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE_KNOWLEDGE, REVIEWER_AI_ASSISTANT_NAME, knowledge_name):
@@ -127,7 +127,7 @@ def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
 
-def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original", *, layout=None, include_cover=None):
+def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original", *, layout=None, include_cover=None, quality_check=False):
     """
     Generate a Word document from metadata and a list of sections.
 
@@ -158,7 +158,7 @@ def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name,
         buffer = build_docx_from_dict(doc_full, buffer, request, URL)
         
         return publish_office(buffer, "docx", file_name, request, URL,
-                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format)
+                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format, quality_check)
 
     except Exception as e:
         logger.error("=> An unknown error occurred during DOCX document generation.")

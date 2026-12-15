@@ -36,3 +36,4 @@ Style a header, paragraph or list inside its own `format` object, e.g. `{"paragr
 - `Equation`: Used for equations.
 
 The final goal of this tool is to create a well-structured Word document, prioritizing the selection of the best logical order for the document and the correct element types so that the user can obtain a professionally formatted document that is easy to read and ready to be shared or published.
+- Set quality_check=true only if the user requests verification or a preview. Include the preview, page count, table findings, possible font substitutions and unchecked items in the response.

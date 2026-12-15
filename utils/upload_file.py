@@ -28,6 +28,7 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
     # MIME type mapping
     mime_types = {
         'pdf': 'application/pdf',
+        'png': 'image/png',
         'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -50,7 +51,7 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
     # files = {'file': file_data}
 
     # params for the request
-    params={"process": "true", "process_in_background": "false"}
+    params={"process": "false" if file_type == "png" else "true", "process_in_background": "false"}
 
     # Make the POST request to upload the file
     response = post(url, headers=headers, files=files, params=params, timeout=60, allow_redirects=False)
@@ -65,6 +66,9 @@ def upload_file(url: str, token: str, file_data: BytesIO, filename:str, file_typ
         file_id = file_data['id']
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", file_id):
             raise ValueError("Invalid Open WebUI file ID.")
+        if file_type == "png":
+            link = f"/api/v1/files/{file_id}/content"
+            return dumps({"url": link, "markdown": f"![Document preview]({link})"}), file_data
         logger.info(f"=> File uploaded with ID: {file_id}")
 
         logger.info("=> Waiting for file processing...")
