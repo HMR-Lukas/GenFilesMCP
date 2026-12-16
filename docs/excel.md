@@ -80,7 +80,7 @@ This example produces two editable amounts of €14.70 and €17.00 and a filter
 
 Use null in calculated columns. A bracketed header selects a value on the current row. A1 references use the exact row given for every generated formula. A title moves the first data row to row 3. Quote sheet names containing spaces with single quotes and double any apostrophe inside the name.
 
-Numeric expressions support parentheses, arithmetic with `+ - * /`, `ROUND(value, digits)`, `IF(B2>0,A2/B2,0)` and `SUM`, `AVERAGE`, `MIN` or `MAX` over one reference or rectangle. Use English function names, commas and decimal points. Only references to data or totals within this workbook are allowed. Each expression is limited to 400 characters and 80 tokens. A workbook can have up to 25,000 formula cells and 500,000 referenced cells in user expressions, counting repetitions.
+Numeric expressions support parentheses, arithmetic with `+ - * /`, `ROUND(value, digits)`, `IF(B2>0,A2/B2,0)`, `IFERROR(A2/$B$2,0)` and `SUM`, `COUNT`, `AVERAGE`, `MIN` or `MAX` over one reference or rectangle. Use English function names, commas and decimal points. Only references to data or totals within this workbook are allowed. Each expression is limited to 400 characters and 80 tokens. A workbook can have up to 25,000 formula cells and 500,000 referenced cells in user expressions, counting repetitions.
 
 Use `total` on individual columns for `sum`, `average`, `count` (numeric values), `min` or `max`. The generator adds one SUBTOTAL row after the data, outside the filter range. Use `total_label` if the first column has no aggregate. In a native table the totals row belongs to the table.
 
@@ -115,4 +115,34 @@ Call `inspect_xlsx` directly with `file_id` and `file_name` to list worksheets, 
 
 Cells are returned in row order. For a truncated page, repeat with the same range and `offset` set to `next_offset`. Restart if the source version changes. Dates formatted as numbers retain their serial value and the workbook's date system. Formula cells expose their stored expression and cached result separately. A shared formula follower may lack an expression. No formula is evaluated. A cache may be absent or stale.
 
-The tool reads XLSX without uploading a copy. It handles up to 128 sheets and scans up to 250,000 stored cells across the overview or on the selected sheet. Request at most 1,000 cells per rectangle. The page budget for cell data is 192 KiB. The overview lists up to 100 tables and 100 merged ranges per sheet. For visual checks use `inspect_document`. Existing workbooks cannot yet be edited with these tools.
+The tool reads XLSX without uploading a copy. It handles up to 128 sheets and scans up to 250,000 stored cells across the overview or on the selected sheet. Request at most 1,000 cells per rectangle. The page budget for cell data is 192 KiB. The overview lists up to 100 tables and 100 merged ranges per sheet. For visual checks use `inspect_document`.
+
+## Edit a copy
+
+> In the uploaded offer, change the tea unit price to €5.10. Show me the affected amounts before saving a copy.
+
+Read the relevant cells with `inspect_xlsx`. Use the original file ID, filename and returned SHA-256 version in the `body` of `edit_xlsx`. Replace the placeholder below with the actual version.
+
+```json
+{
+  "file_id": "upload-id",
+  "file_name": "Offer.xlsx",
+  "expected_version": "<source_version>",
+  "preview_only": true,
+  "changes": [
+    {"sheet": "Sales", "range": "C3", "values": [[5.1]]}
+  ]
+}
+```
+
+The preview creates no upload. Show the comparison, including recalculated cells. After approval, repeat the same request with `preview_only` set to false and the returned `preview_id`. Keep the original `file_id`, `file_name`, `expected_version` and `changes`. The preview echoes `expected_version`. The comparison's `result_version` identifies the proposed copy.
+
+Choose the copy name with `output_name` when saving, for example `Offer_Revised.xlsx`. Adding or changing this field preserves the preview. The ID is bound to the account, source and edits. Restarting the process invalidates it. Request a fresh preview after a restart. The original remains intact.
+
+Each rectangular range needs a matching matrix. A null clears a value. A string stays literal. A formula object such as `{"formula":"B3*C3"}` uses A1 references. To apply a cell's format without modifying values, use `{"sheet":"Sales","range":"C3:C4","copy_style_from":"C3"}`. Templates can be filled at known addresses. Row insertion, column deletion and automatic placeholder discovery are outside this tool.
+
+The editor rewrites affected worksheet XML and checks the other package parts. For supported formulas it calculates a separate workbook built from validated numeric expressions and literal inputs. Existing formulas are preserved unless targeted. Protected sheets, merged continuations and native table headers, totals and calculated columns restrict writes. Unsupported formulas, shared or array formulas, calculation chains, signed files, pivots and external data links can make a workbook read-only.
+
+Use `compare_xlsx` with `before_id` and `after_id` to compare two saved files without uploading a copy. Reports include cell values, formulas, cached results, style IDs, number formats and changed package parts. Style IDs are local to each workbook. Check `truncated` before drawing conclusions. A report lists up to 100 cell differences within 128 KiB and 100 changed parts.
+
+Edit and comparison support up to 32 sheets, 100,000 cells summed over rectangular dimensions and 4 MiB per parsed XML part. Edit up to 100 non-overlapping ranges with at most 1,000 cells total inside existing rows and columns.

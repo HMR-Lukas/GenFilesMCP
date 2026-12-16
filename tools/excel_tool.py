@@ -1,5 +1,8 @@
 from io import BytesIO
 from math import ceil
+import hmac
+import json
+import secrets
 
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
@@ -16,7 +19,58 @@ from utils.excel_design import ExcelLayout
 from utils.excel_columns import ExcelColumn
 from utils.excel_formulas import compile_formulas
 from utils.excel_calculation import with_calculated_values
+from utils.excel_edit import Package, compare_packages, edit_copy, version
+from utils.request_guard import current_owner
 from utils.excel_read import ExcelError, inspect_excel, verify_excel
+
+_PREVIEW_KEY = secrets.token_bytes(32)
+
+
+def compare_uploaded_excel(before_id, after_id, request, url):
+    token = _get_bearer_token(request)
+    sources = []
+    for file_id in (before_id, after_id):
+        source = download_file(url, token, file_id)
+        if isinstance(source, dict):
+            return source
+        sources.append(source)
+    try:
+        return compare_packages(*(Package(s) for s in sources))
+    except ExcelError as exc:
+        return {"error": {"message": str(exc)}}
+    except Exception:
+        return {"error": {"message": "Unsupported or invalid XLSX for comparison."}}
+
+
+def edit_uploaded_excel(body, request, url, enable_knowledge, knowledge_name):
+    token = _get_bearer_token(request)
+    source = download_file(url, token, body.file_id)
+    if isinstance(source, dict):
+        return source
+    if version(source) != body.expected_version:
+        return {"error": {"message": "Source changed. Inspect the workbook again."}}
+    # Naming the uploaded copy after approval does not change the previewed cells.
+    plan = body.model_dump(exclude={"preview_id", "preview_only", "output_name"})
+    owner = current_owner.get() or token
+    signature = json.dumps([owner, plan], sort_keys=True).encode()
+    preview_id = hmac.digest(_PREVIEW_KEY, signature, "sha256").hex()
+    if not body.preview_only and not hmac.compare_digest(preview_id, body.preview_id):
+        return {"error": {"message": "Preview does not match this account, source or edit plan, or the "
+                                     "server restarted. Request a fresh preview with the original file_id, "
+                                     "file_name, expected_version and changes. Use its preview_id, not result_version."}}
+    try:
+        output, report = edit_copy(source, body.changes)
+    except ExcelError as exc:
+        return {"error": {"message": str(exc)}}
+    except Exception:
+        return {"error": {"message": "Unsupported or invalid XLSX. No copy was uploaded."}}
+    if body.preview_only:
+        return {"preview_only": True, "preview_id": preview_id, "expected_version": body.expected_version,
+                "comparison": report}
+    name = body.output_name or body.file_name[:-5] + "_edited"
+    published = publish_office(output, "xlsx", name, request, url, enable_knowledge, knowledge_name)
+    result = json.loads(published) if isinstance(published, str) else published
+    return {**result, "comparison": report, "preview_only": False}
 
 
 def inspect_uploaded_excel(file_id, request, url, sheet, area, offset):

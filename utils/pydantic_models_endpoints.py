@@ -60,6 +60,14 @@ class Sheet(BaseModel, extra="forbid"):
         return 2 if self.title else 1
 
     @property
+    def max_row(self):
+        return self.header_row + len(self.rows) + self.has_totals
+
+    @property
+    def max_column(self):
+        return len(self.headers)
+
+    @property
     def data_ref(self):
         return f"A{self.header_row}:{get_column_letter(len(self.headers))}{self.header_row + len(self.rows)}"
 
@@ -138,6 +146,54 @@ class GenerateExcelRequest(OfficeOutput, extra="forbid"):
             raise ValueError("Table names must be unique across the workbook.")
         if sum((len(s.rows)+s.header_row+s.has_totals)*len(s.headers) for s in self.sheets) > 100000:
             raise ValueError("A workbook can contain at most 100000 cells.")
+        return self
+
+
+class ExcelChange(BaseModel, extra="forbid"):
+    sheet: str = Field(min_length=1, max_length=31)
+    range: str = Field(min_length=1, max_length=24, description="A single cell or A1 rectangle.")
+    values: list[list[Cell]] | None = Field(None, min_length=1, max_length=1000,
+                                          description="Rectangular replacement. Null cells clear values.")
+    copy_style_from: str | None = Field(None, max_length=12, description="Single cell on this sheet.")
+
+    @model_validator(mode="after")
+    def check_change(self):
+        if self.values is None and not self.copy_style_from:
+            raise ValueError("Supply values or copy_style_from.")
+        return self
+
+
+class EditExcelRequest(BaseModel, extra="forbid"):
+    file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
+    file_name: FileName = Field(description="Original XLSX filename. Keep this unchanged when saving a copy.")
+    expected_version: str = Field(pattern="^[a-f0-9]{64}$", description="Original source_version from inspect_xlsx, including when applying a preview.")
+    changes: list[ExcelChange] = Field(min_length=1, max_length=100)
+    preview_only: bool = True
+    preview_id: str | None = Field(None, pattern="^[a-f0-9]{64}$")
+    output_name: FileName | None = Field(None, description="Optional copy name. May be chosen after preview.")
+
+    @field_validator("file_name")
+    @classmethod
+    def normalize_excel_source(cls, value):
+        if "." not in value and len(value) <= 145:
+            return value + ".xlsx"
+        return value
+
+    @field_validator("output_name")
+    @classmethod
+    def normalize_excel_output(cls, value):
+        if value and value.lower().endswith(".xlsx"):
+            value = value[:-5]
+        if value is not None and not value.strip():
+            raise ValueError("Provide a nonempty copy name.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_request(self):
+        if not self.file_name.lower().endswith(".xlsx"):
+            raise ValueError("Provide the original .xlsx filename.")
+        if not self.preview_only and not self.preview_id:
+            raise ValueError("Apply requires a preview_id.")
         return self
 
 

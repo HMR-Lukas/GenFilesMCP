@@ -33,6 +33,14 @@ STYLE = resolve_excel(ExcelLayout(preset="modern"), {})
 
 
 class FormulaTests(unittest.TestCase):
+    def test_summary_diagnostics(self):
+        sheet = Sheet(name="Zusammenfassung", headers=["A", "B"],
+                      rows=[[1, 0]]*9 + [[2, {"formula": "IFERROR($A$2/B2,0)"}]])
+        self.assertEqual(compile_formulas([sheet])["Zusammenfassung", "B11"], "=IFERROR($A$2/B2,0)")
+        sheet.rows[-1][-1].formula = "SUMME(A2:A10)"
+        with self.assertRaisesRegex(ExcelError, "Zusammenfassung!B11: Unsupported token 'SUMME'"):
+            compile_formulas([sheet])
+
     def test_compiler(self):
         formulas = compile_formulas(offer())
         self.assertEqual(formulas["Angebot", "E3"], "=ROUND(B3*C3*(1-D3),2)")

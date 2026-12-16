@@ -10,8 +10,8 @@ from utils.excel_read import ExcelError
 TOTALS = {"sum": 109, "average": 101, "min": 105, "max": 104, "count": 102}
 TOKEN = re.compile(
     r"(?P<column>\[[^\[\]\r\n]+\])|"
-    r"(?P<ref>(?:(?:'(?:[^']|'')+'|[\w.]+)!)?[A-Za-z]{1,3}[1-9][0-9]{0,6}(?::[A-Za-z]{1,3}[1-9][0-9]{0,6})?)|"
-    r"(?P<number>[0-9]+(?:\.[0-9]+)?)|(?P<func>SUM|AVERAGE|MIN|MAX|IF|ROUND)|"
+    r"(?P<ref>(?:(?:'(?:[^']|'')+'|[\w.]+)!)?\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}(?::\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})?)|"
+    r"(?P<number>[0-9]+(?:\.[0-9]+)?)|(?P<func>SUBTOTAL|SUM|AVERAGE|MIN|MAX|IFERROR|IF|COUNT|ROUND)\b|"
     r"(?P<op><>|<=|>=|[-+*/(),=<>])", re.I)
 
 
@@ -22,10 +22,16 @@ class Expression:
         self.budget = budget
         self.tokens = []
         text = source.strip().removeprefix("=").strip()
+        length = len(text)
         while text:
             match = TOKEN.match(text)
-            if not match or len(self.tokens) >= 80:
-                raise ExcelError("Unsupported or overly complex numeric formula.")
+            if not match:
+                word = re.match(r"[A-Za-z_][A-Za-z_0-9.]{0,30}", text)
+                token = word.group() if word else text[0]
+                raise ExcelError(f"Unsupported token {token!r} at position {length-len(text)+1}. "
+                                 "Use numeric results, English function names, commas and local A1 references.")
+            if len(self.tokens) >= 80:
+                raise ExcelError("Formula exceeds 80 tokens. Split it across cells.")
             self.tokens.append((match.lastgroup, match.group()))
             text = text[match.end():].lstrip()
         self.tokens.reverse()
@@ -43,7 +49,7 @@ class Expression:
         prefix = ""
         if kind == "column":
             name = token[1:-1]
-            if target.headers.count(name) != 1:
+            if not hasattr(target, "headers") or target.headers.count(name) != 1:
                 raise ExcelError("Unknown or ambiguous column in formula.")
             address = get_column_letter(target.headers.index(name)+1) + str(self.row)
         else:
@@ -59,8 +65,7 @@ class Expression:
         if ":" in address and not allow_range:
             raise ExcelError("Ranges require SUM, AVERAGE, MIN or MAX.")
         x, y, right, bottom = range_boundaries(address)
-        if not (x <= right <= len(target.headers) and
-                target.header_row < y <= bottom <= target.header_row + len(target.rows) + target.has_totals):
+        if not (x <= right <= target.max_column and target.header_row < y <= bottom <= target.max_row):
             raise ExcelError("Reference outside worksheet data.")
         self.budget[0] -= (right-x+1)*(bottom-y+1)
         if self.budget[0] < 0:
@@ -88,10 +93,16 @@ class Expression:
             raise ExcelError("Expected a numeric expression.")
         function = token.upper()
         self.take("(")
-        if function in ("SUM", "AVERAGE", "MIN", "MAX"):
+        if function in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "SUBTOTAL"):
+            code = ""
+            if function == "SUBTOTAL":
+                if self.peek() not in ("101", "102", "104", "105", "109"):
+                    raise ExcelError("Unsupported SUBTOTAL function number.")
+                code = self.tokens.pop()[1] + ","
+                self.take(",")
             if not self.tokens or self.tokens[-1][0] != "ref":
                 raise ExcelError("Aggregation requires one A1 reference or range.")
-            args = self.reference(*self.tokens.pop(), True)
+            args = code + self.reference(*self.tokens.pop(), True)
         else:
             args = self.expression()
             if function == "IF":
@@ -147,9 +158,13 @@ def compile_formulas(specs):
                 graph[key] = {(spec.name, f"{letter}{r}") for r in range(first, last+1)}
     if len(formulas) > 25000:
         raise ExcelError("Workbook exceeds 25000 calculated cells.")
+    check_cycles(graph)
+    return formulas
+
+
+def check_cycles(graph):
     try:
-        TopologicalSorter({k: [d for d in deps if d in formulas] for k, deps in graph.items()}).prepare()
+        TopologicalSorter({k: [d for d in deps if d in graph] for k, deps in graph.items()}).prepare()
     except CycleError as exc:
         name, address = exc.args[1][0]
         raise ExcelError(f"Circular reference at {name}!{address}.") from exc
-    return formulas

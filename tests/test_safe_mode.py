@@ -108,6 +108,61 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Sales!C2", result.content[0].text)
         self.upload.assert_not_called()
 
+    async def test_excel_output_name_can_be_chosen_after_preview(self):
+        src = await self.render("excel", sheets=[{"name": "Sales", "headers": ["Price"], "rows": [[10], [20]]}])
+        args = {"file_id": "original", "file_name": "Sales.xlsx"}
+        with patch("tools.excel_tool.download_file", return_value=src):
+            info = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            body = {**args, "expected_version": info["source_version"], "preview_only": True,
+                    "changes": [{"sheet": "Sales", "range": "A2:A3", "values": [[11], [22]]}]}
+            preview = (await self.client.call_tool("edit_xlsx", {"body": body})).structured_content
+            self.upload.assert_not_called()
+            body.update(preview_only=False, preview_id=preview["preview_id"], output_name="Sales_Plus10")
+            result = (await self.client.call_tool("edit_xlsx", {"body": body})).structured_content
+            self.assertNotIn("error", result)
+            self.upload.assert_called_once()
+            self.assertEqual(self.upload.call_args.kwargs["filename"], "Sales_Plus10")
+            self.assertEqual(result["comparison"]["changes"], preview["comparison"]["changes"])
+            self.assertEqual(load_workbook(self.upload.call_args.kwargs["file_data"]).active["A3"].value, 22)
+
+    async def test_excel_edit_preview_and_compare(self):
+        src = await self.render("excel", sheets=[{"name": "Daten", "headers": ["Preis"], "rows": [[4.9]]}])
+        # A second file with identical bytes must still require its own preview.
+        sources = {"original": src, "different-source": BytesIO(src.getvalue())}
+        with patch("tools.excel_tool.download_file", side_effect=lambda url, token, fid: sources[fid]):
+            args = {"file_id": "original", "file_name": "Preise.xlsx"}
+            info = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            body = {**args, "expected_version": info["source_version"],
+                    "changes": [{"sheet": "Daten", "range": "A2", "values": [[5.1]]}]}
+
+            async def edit(**override):
+                result = await self.client.call_tool("edit_xlsx", {"body": {**body, **override}})
+                return result.structured_content
+
+            preview = await edit()
+            self.assertTrue(preview["preview_only"])
+            self.assertEqual(preview["expected_version"], info["source_version"])
+            self.assertEqual(preview["comparison"]["changes"][0]["before"]["value"], 4.9)
+            body.update(preview_only=False, preview_id=preview["preview_id"])
+            self.assertIn("error", await edit(expected_version="0"*64))
+            self.assertIn("error", await edit(file_id="different-source", output_name="new"))
+            self.assertIn("error", await edit(changes=[{"sheet": "Daten", "range": "A2", "values": [[7]]}]))
+            self.identity.return_value = "bob"
+            self.assertIn("error", await edit())
+            self.identity.return_value = "alice"
+            self.upload.assert_not_called()
+            result = await edit(file_name="Preise", output_name="Kopie.xlsx")
+            self.assertEqual(self.upload.call_args.kwargs["filename"], "Kopie")
+            self.assertEqual(result["file_path_download"], "ok")
+            self.upload.assert_called_once()
+            sources["after"] = self.upload.call_args.kwargs["file_data"]
+            self.assertEqual(load_workbook(src).active["A2"].value, 4.9)
+            self.assertEqual(load_workbook(sources["after"]).active["A2"].value, 5.1)
+            diff = await self.client.call_tool("compare_xlsx", {"before_id": "original", "after_id": "after"})
+            self.assertEqual(diff.structured_content["change_count"], 1)
+            self.assertEqual(diff.structured_content["result_version"], result["comparison"]["result_version"])
+            self.upload.assert_called_once()
+
     async def test_native_excel_table(self):
         src = await self.render("excel", layout={"preset": "modern"}, sheets=[{
             "name": "Verkauf", "title": "Verkauf im Dezember", "table_name": "Verkaufsdaten",
