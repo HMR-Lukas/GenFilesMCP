@@ -36,13 +36,26 @@ def convert_to_pdf(source: BytesIO, extension: str, user_id=None) -> BytesIO:
         _conversion.release()
 
 
-def _convert(source, extension, user_id):
+def recalculate_generated_excel(source):
+    """Recalculate only server-generated XLSX files in a separate output directory."""
+    if not _conversion.acquire(timeout=30):
+        raise RuntimeError("Spreadsheet calculator busy.")
+    try:
+        check_office(source, "xlsx")
+        return _convert(source, "xlsx", current_owner.get(), target="xlsx")
+    finally:
+        _conversion.release()
+
+
+def _convert(source, extension, user_id, target="pdf"):
     binary = shutil.which("libreoffice") or shutil.which("soffice")
     if not binary:
         raise RuntimeError("PDF export requires LibreOffice on the server PATH.")
     with TemporaryDirectory(prefix="genfiles-") as directory:
         root = Path(directory)
         document = root / f"source.{extension}"
+        destination = root / "calculated" if target == "xlsx" else root
+        destination.mkdir(exist_ok=True)
         prepared = prepare_word_pdf(source) if extension == "docx" else source
         document.write_bytes(prepared.getvalue())
         command, env = worker_command([binary], root, font_environment(root, user_id))
@@ -50,8 +63,8 @@ def _convert(source, extension, user_id):
         try:
             subprocess.run(
                 command + [f"-env:UserInstallation={(root / 'profile').as_uri()}",
-                 "--headless", "--norestore", "--convert-to", "pdf",
-                 "--outdir", directory, str(document)],
+                 "--headless", "--norestore", "--convert-to", target,
+                 "--outdir", str(destination), str(document)],
                 check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 env=env,
             )
@@ -59,8 +72,12 @@ def _convert(source, extension, user_id):
             raise RuntimeError("PDF export timed out after 90 seconds.") from None
         except subprocess.CalledProcessError:
             raise RuntimeError("LibreOffice failed to export the Office file.") from None
-        output = root / "source.pdf"
+        output = destination / f"source.{target}"
         data = output.read_bytes() if output.is_file() else b""
+        if target == "xlsx":
+            result = BytesIO(data)
+            check_office(result, "xlsx")
+            return result
         if not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF"):
             raise RuntimeError("LibreOffice did not produce a valid PDF.")
         return BytesIO(data)

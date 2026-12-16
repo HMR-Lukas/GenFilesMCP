@@ -22,6 +22,8 @@ from utils.authorization import _get_bearer_token
 from utils.google_fonts import google_files
 from utils.get_user_id import get_user_id
 from utils.word_design import PRESETS, WordLayout, resolve_layout
+from utils.excel_design import PRESETS as EXCEL_PRESETS, ExcelStyle, resolve_excel
+from utils.excel_read import ExcelError
 
 SHARED = Path(__file__).resolve().parents[1] / "designs"
 PERSONAL = Path.home() / ".genfiles"
@@ -110,7 +112,10 @@ def _fonts(owner):
 
 def list_assets(owner):
     fonts = _fonts(owner)
-    result = {"presets": list(PRESETS), "templates": sorted({p.name for p in _templates(owner)}),
+    names = {p.name for p in _templates(owner)}
+    excel = {n for n in names if n.lower().endswith(".excel.json")}
+    result = {"presets": list(PRESETS), "templates": sorted(names - excel),
+              "excel_presets": list(EXCEL_PRESETS), "excel_templates": sorted(excel),
               "font_families": sorted({v["family"] for v in fonts.values()}), "personal_storage": bool(owner)}
     result["shared_templates"] = [p.name for p in _templates(None)]
     if owner:
@@ -177,6 +182,21 @@ def _settings(data):
     return layout.model_dump(exclude_none=True, exclude_unset=True)
 
 
+def load_excel_design(layout, request, url):
+    template = {}
+    if layout.template_name:
+        name = _name(layout.template_name)
+        path = next((p for p in _templates(session_owner(request, url)) if p.name == name), None)
+        if not path:
+            raise ExcelError("Unknown Excel design. Choose a filename from excel_templates.")
+        try:
+            settings = ExcelStyle.model_validate_json(path.read_bytes())
+        except (ValueError, OSError) as exc:
+            raise ExcelError("Cannot load this Excel design. Check the template settings.") from exc
+        template = settings.model_dump(exclude_unset=True, exclude_none=True)
+    return resolve_excel(layout, template)
+
+
 def load_design(options, request, url):
     layout = WordLayout.model_validate(options or {})
     if not layout.template_name:
@@ -184,6 +204,8 @@ def load_design(options, request, url):
     if layout.template_file_id:
         raise ValueError("Choose either template_name or template_file_id.")
     name = _name(layout.template_name)
+    if name.lower().endswith(".excel.json"):
+        raise ValueError("Excel designs cannot be used for Word.")
     owner = session_owner(request, url)
     path = next((p for p in _templates(owner) if p.name == name), None)
     if not path:
@@ -268,7 +290,10 @@ def save_asset(request, url, file_id=None, file_name=None, google_font=None):
                 families.add(family)
                 dest = base / "fonts" / name
             else:
-                _validate_template(data, suffix)
+                if name.lower().endswith(".excel.json"):
+                    ExcelStyle.model_validate_json(data)
+                else:
+                    _validate_template(data, suffix)
                 templates.append(name)
                 dest = base / "templates" / name
             dest.parent.mkdir(exist_ok=True)

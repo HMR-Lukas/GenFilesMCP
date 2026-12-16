@@ -1,0 +1,11 @@
+{
+  "preset": "modern",
+  "font_name": "Carlito",
+  "heading_font": "Caladea",
+  "font_size": 11,
+  "header_color": "#653920",
+  "header_text_color": "#FFFFFF",
+  "stripe_color": "#F8F1E9",
+  "text_color": "#382E28",
+  "max_width": 42
+}

@@ -1,0 +1,118 @@
+# Excel files
+
+## Create a workbook
+
+> Create a price list with the Coffee.excel.json design. Keep the product codes as text. Return Excel and PDF.
+
+Pass these settings inside the `generate_excel` tool's `body`.
+
+```json
+{
+  "file_name": "Menu",
+  "layout": {"template_name": "Coffee.excel.json", "font_size": 12},
+  "sheets": [{
+    "name": "Drinks",
+    "title": "Coffee menu",
+    "table_name": "CoffeeMenu",
+    "headers": ["Code", "Drink", "Price"],
+    "columns": {
+      "Code": {"type": "text"},
+      "Drink": {"width": 24},
+      "Price": {"type": "currency", "currency": "EUR", "decimals": 2}
+    },
+    "rows": [["00123", "Espresso", 2.8], ["00124", "Latte", 3.5]]
+  }],
+  "output_format": "both"
+}
+```
+
+The header and optional title stay frozen and repeat on printed pages. Columns adjust to the displayed values up to the configured width. Long text wraps. Wide sheets switch to landscape and print one page across. Check the PDF preview for readability when there are many columns.
+
+## Native tables and column types
+
+Set `table_name` for one native Excel table per sheet. A table always includes filter buttons and needs at least one data row and unique, nonempty headers. Use a workbook-wide unique identifier of up to 100 ASCII letters, digits and underscores starting with a letter or underscore. Avoid cell references. Omit the name to keep a plain range with the design's filter settings. A title moves the header to row 2 and remains outside the sortable range.
+
+The optional `columns` object uses exact header names. Unspecified columns retain their original types. All columns accept null for blank cells, a width of 8–100 and an alignment of `left`, `center` or `right` via `align`.
+
+| Type | Input | Display |
+| --- | --- | --- |
+| general | Any supported cell value | Excel default |
+| text | String such as `"00123"` | Literal text |
+| integer | Whole number | Grouped digits |
+| number | Number | Two decimal places by default |
+| currency | Number | EUR by default, also USD, GBP and CHF |
+| percent | Fraction such as 0.15 | 15.0% by default |
+| date | ISO string such as `"2026-12-16"` | Excel date displayed as 16.12.2026 |
+
+Set `decimals` from 0 to 6 for number, currency or percent. This changes presentation only. The export check verifies the table name, range and column formats in addition to the data.
+
+Each file is reopened before publication. Sheet names, dimensions, cell types and values must match the request. This check also runs when `quality_check` is off. Set it to true for an additional [PDF check](quality-checks.md). Use strings for codes and long identifiers. Integer inputs above 15 digits are rejected. Formula-like strings stay literal.
+
+## Calculated columns and totals
+
+This example produces two editable amounts of €14.70 and €17.00 and a filtered total of €31.70.
+
+```json
+{
+  "file_name": "Offer",
+  "layout": {"preset": "modern"},
+  "sheets": [{
+    "name": "Sales",
+    "title": "December offer",
+    "table_name": "OfferItems",
+    "headers": ["Item", "Quantity", "Price", "Discount", "Amount"],
+    "columns": {
+      "Quantity": {"type": "integer", "total": "sum"},
+      "Price": {"type": "currency"},
+      "Discount": {"type": "percent"},
+      "Amount": {"type": "currency", "formula": "ROUND([Quantity]*[Price]*(1-[Discount]),2)", "total": "sum"}
+    },
+    "total_label": "Total",
+    "rows": [["Tea", 3, 4.9, 0, null], ["Coffee", 2, 10, 0.15, null]]
+  }, {
+    "name": "Summary",
+    "headers": ["Average amount"],
+    "columns": {"Average amount": {"type": "currency"}},
+    "rows": [[{"formula": "AVERAGE('Sales'!E3:E4)"}]]
+  }]
+}
+```
+
+Use null in calculated columns. A bracketed header selects a value on the current row. A1 references use the exact row given for every generated formula. A title moves the first data row to row 3. Quote sheet names containing spaces with single quotes and double any apostrophe inside the name.
+
+Numeric expressions support parentheses, arithmetic with `+ - * /`, `ROUND(value, digits)`, `IF(B2>0,A2/B2,0)` and `SUM`, `AVERAGE`, `MIN` or `MAX` over one reference or rectangle. Use English function names, commas and decimal points. Only references to data or totals within this workbook are allowed. Each expression is limited to 400 characters and 80 tokens. A workbook can have up to 25,000 formula cells and 500,000 referenced cells in user expressions, counting repetitions.
+
+Use `total` on individual columns for `sum`, `average`, `count` (numeric values), `min` or `max`. The generator adds one SUBTOTAL row after the data, outside the filter range. Use `total_label` if the first column has no aggregate. In a native table the totals row belongs to the table.
+
+LibreOffice calculates a temporary copy. The generator transfers only numeric results to the original XLSX and reopens it to check formulas and cached values. Missing LibreOffice, invalid references, circular dependencies and calculation errors prevent publication. The Docker configuration runs the calculation with the same network restrictions and process limits as PDF export. Reading an uploaded file with `inspect_xlsx` never triggers calculation.
+
+## Choose a design
+
+Set `layout.preset` to one of the following options.
+
+| Preset | Appearance |
+| --- | --- |
+| classic | Default teal header with gridlines |
+| modern | Teal header with alternating rows and filters |
+| finance | Compact navy header with alternating rows and filters |
+| minimal | Light header with gridlines hidden |
+
+For a reusable design, copy [Coffee.excel.json](../designs/templates/Coffee.excel.json) and save it under a new name ending in `.excel.json`. Use the [shared or personal library](design-library.md). Call `list_design_assets` for `excel_presets`, `excel_templates` and `font_families`. A personal file takes precedence over a shared file with the same name.
+
+The JSON file contains layout fields only. An explicit setting on the request overrides the saved value. Remaining defaults come from the selected preset. Supported fields include `font_name`, `heading_font`, `font_size` (8–28 points), `max_width` (12–100), `gridlines`, `auto_filter`, and six-digit RGB values for `header_color`, `header_text_color`, `stripe_color` and `text_color`. The heading font defaults to the body family. Templates apply to every sheet. They contain no workbook data or references to other templates.
+
+Custom TTF, OTF and Google Fonts use the same library as Word. XLSX references the family by name. Install it on the computer opening the file for the same appearance. PDF export uses the families available on the server for the current account. A missing font may be substituted.
+
+## Read an upload
+
+> Which formula is in D2 on the Offer sheet, and is there a stored result?
+
+Call `inspect_xlsx` directly with `file_id` and `file_name` to list worksheets, visibility, used ranges, tables, merged cells and the SHA-256 `source_version`. The used range spans stored cell records and can include styled blanks. Add an exact sheet name and an A1 rectangle to read cells.
+
+```json
+{"file_id":"upload-id","file_name":"Offer.xlsx","sheet":"Offer","range":"A2:D2"}
+```
+
+Cells are returned in row order. For a truncated page, repeat with the same range and `offset` set to `next_offset`. Restart if the source version changes. Dates formatted as numbers retain their serial value and the workbook's date system. Formula cells expose their stored expression and cached result separately. A shared formula follower may lack an expression. No formula is evaluated. A cache may be absent or stale.
+
+The tool reads XLSX without uploading a copy. It handles up to 128 sheets and scans up to 250,000 stored cells across the overview or on the selected sheet. Request at most 1,000 cells per rectangle. The page budget for cell data is 192 KiB. The overview lists up to 100 tables and 100 merged ranges per sheet. For visual checks use `inspect_document`. Existing workbooks cannot yet be edited with these tools.

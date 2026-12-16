@@ -1,4 +1,5 @@
 import os
+import shutil
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -63,6 +64,60 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             result = await self.client.call_tool("generate_markdown",
                 {"body": {"file_name": "A", "content": "text"}}, raise_on_error=False)
             self.assertTrue(result.is_error)
+            self.upload.assert_not_called()
+
+    async def test_excel_template_and_read_only_inspection(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(library, "PERSONAL", root))
+        self.enterContext(patch.object(library, "_fonts", return_value={}))
+        design = b'{"preset":"finance","font_name":"Example","header_color":"112233"}'
+        with patch.object(library, "_fetch", return_value=design):
+            await self.client.call_tool("save_design_asset", {"file_id": "design", "file_name": "Team.excel.json"})
+        assets = (await self.client.call_tool("list_design_assets", {})).data
+        self.assertIn("Team.excel.json", assets["excel_templates"])
+        self.assertNotIn("Team.excel.json", assets["templates"])
+        src = await self.render("excel", layout={"template_name": "Team.excel.json", "font_size": 13},
+                                sheets=[{"name": "Preise", "headers": ["Artikel", "Preis"], "rows": [["001", 4.9]]}])
+        sheet = load_workbook(src).active
+        self.assertEqual(sheet["A1"].fill.fgColor.rgb, "FF112233")
+        self.assertEqual(sheet["A2"].font.name, "Example")
+        self.assertEqual(sheet["A2"].font.sz, 13)
+        with patch("tools.excel_tool.download_file", return_value=src) as download:
+            args = {"file_id": "upload", "file_name": "Preise.xlsx"}
+            info = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            download.assert_called_once_with(server.OWUI_URL, "Bearer test", "upload")
+            self.assertEqual(info["sheets"][0]["used_range"], "A1:B2")
+            args.update(sheet="Preise", range="B2")
+            data = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            self.assertEqual(data["cells"][0]["value"], 4.9)
+            self.assertEqual(data["source_version"], info["source_version"])
+            self.upload.assert_not_called()
+        self.identity.return_value = "bob"
+        self.assertNotIn("Team.excel.json", (await self.client.call_tool("list_design_assets", {})).data["excel_templates"])
+
+    @unittest.skipUnless(shutil.which("libreoffice"), "Requires LibreOffice")
+    async def test_excel_calculation(self):
+        body = {"name": "Sales", "headers": ["Item", "Quantity", "Price", "Total"],
+                "table_name": "SalesTable", "total_label": "Total",
+                "columns": {"Total": {"type": "currency", "formula": "[Quantity]*[Price]", "total": "sum"}},
+                "rows": [["Tea", 3, {"formula": "5-0.1"}, None]]}
+        src = await self.render("excel", sheets=[body])
+        self.assertAlmostEqual(load_workbook(src, data_only=True).active["D3"].value, 14.7)
+        body["rows"][0][2] = {"formula": "1/0"}
+        result = await self.client.call_tool("generate_excel", {"body": {"file_name": "Test", "sheets": [body]}})
+        self.assertIn("Sales!C2", result.content[0].text)
+        self.upload.assert_not_called()
+
+    async def test_native_excel_table(self):
+        src = await self.render("excel", layout={"preset": "modern"}, sheets=[{
+            "name": "Verkauf", "title": "Verkauf im Dezember", "table_name": "Verkaufsdaten",
+            "headers": ["Datum", "Preis"], "rows": [["2026-12-16", 4.9]],
+            "columns": {"Datum": {"type": "date"}, "Preis": {"type": "currency", "currency": "EUR"}}
+        }])
+        with patch("tools.excel_tool.download_file", return_value=src):
+            args = {"file_id": "upload", "file_name": "Verkauf.xlsx"}
+            info = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            self.assertEqual(info["sheets"][0]["tables"], [{"name": "Verkaufsdaten", "range": "A2:B3"}])
             self.upload.assert_not_called()
 
     async def test_word_template_workflow(self):

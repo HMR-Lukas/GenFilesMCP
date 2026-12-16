@@ -1,6 +1,10 @@
 from typing import List, Literal, Annotated
 from pydantic import Field, BaseModel, field_validator, model_validator, FiniteFloat
 from utils.word_design import WordLayout
+from utils.excel_design import ExcelLayout
+from utils.excel_columns import ExcelColumn, FormulaCell
+from openpyxl.utils import get_column_letter
+import re
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
 from utils.pydantic_models_arguments import (
@@ -26,7 +30,8 @@ class OfficeOutput(BaseModel):
 
 FileName = Annotated[str, Field(min_length=1, max_length=150, pattern=r"^[^/\\\x00-\x1f]+$", description="Filename without extension.")]
 CellText = Annotated[str, Field(max_length=32767)]
-Cell = CellText | bool | int | FiniteFloat | None
+Cell = CellText | bool | int | FiniteFloat | FormulaCell | None
+INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 class Slide(BaseModel, extra="forbid"):
@@ -40,9 +45,38 @@ class GeneratePowerPointRequest(OfficeOutput, extra="forbid"):
 
 
 class Sheet(BaseModel, extra="forbid"):
+    total_label: str | None = Field(None, min_length=1, max_length=100)
+    title: str | None = Field(None, min_length=1, max_length=150)
+    table_name: str | None = Field(None, pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,99}$",
+                                   description="Set to create a native Excel table with filter buttons.")
+    columns: dict[str, ExcelColumn] = Field(default_factory=dict, max_length=256,
+                                            description="Optional settings keyed by exact header text.")
     name: str = Field(min_length=1, max_length=31, pattern=r"^[^\\/*?:\[\]\x00-\x1f]+$")
     headers: list[CellText] = Field(min_length=1, max_length=256)
     rows: list[list[Cell]] = Field(max_length=10000)
+
+    @property
+    def header_row(self):
+        return 2 if self.title else 1
+
+    @property
+    def data_ref(self):
+        return f"A{self.header_row}:{get_column_letter(len(self.headers))}{self.header_row + len(self.rows)}"
+
+    @property
+    def has_totals(self):
+        return any(c.total for c in self.columns.values())
+
+    @property
+    def table_ref(self):
+        return f"A{self.header_row}:{get_column_letter(len(self.headers))}{self.header_row + len(self.rows) + self.has_totals}"
+
+    @property
+    def total_row(self):
+        values = [None] * len(self.headers)
+        if self.total_label:
+            values[0] = self.total_label
+        return values
 
     @model_validator(mode="after")
     def check_rows(self):
@@ -50,10 +84,48 @@ class Sheet(BaseModel, extra="forbid"):
             raise ValueError("Invalid worksheet name.")
         if any(len(row) != len(self.headers) for row in self.rows):
             raise ValueError("Each row must match the number of headers.")
+        if INVALID_XML.search(self.name):
+            raise ValueError("Invalid worksheet name.")
+        if self.title and (not self.title.strip() or INVALID_XML.search(self.title)):
+            raise ValueError("Invalid sheet title.")
+        if self.table_name:
+            if re.fullmatch(r"(?:[a-z]{1,3}[0-9]+|r[0-9]*c[0-9]*|r|c)", self.table_name, re.I):
+                raise ValueError("Table names cannot be cell references.")
+            if not self.rows or any(not h.strip() or len(h) > 255 for h in self.headers):
+                raise ValueError("Native tables require data rows and headings of 1 to 255 characters.")
+        if self.columns or self.table_name:
+            if len({h.strip().casefold() for h in self.headers}) != len(self.headers):
+                raise ValueError("Provide unique column headings.")
+            if self.columns.keys() - set(self.headers):
+                raise ValueError("Column settings must match header names exactly.")
+        if not self.rows and any(c.formula or c.total for c in self.columns.values()):
+            raise ValueError("Calculated columns and totals require data rows.")
+        first = self.columns.get(self.headers[0])
+        if self.total_label and (INVALID_XML.search(self.total_label) or not self.has_totals or (first and first.total)):
+            raise ValueError("A total label requires totals and an unused first total cell.")
+        for row, values in enumerate([self.headers, *self.rows], self.header_row):
+            for col, value in enumerate(values, 1):
+                setting = self.columns.get(self.headers[col-1])
+                if row > self.header_row and setting and setting.formula and value is not None:
+                    raise ValueError(f"Use null in calculated column at {self.name}!{get_column_letter(col)}{row}.")
+                if isinstance(value, FormulaCell):
+                    if setting and setting.type in ("text", "date"):
+                        raise ValueError("Formula cells must be numeric.")
+                    continue
+                if row > self.header_row and setting:
+                    try:
+                        setting.convert(value)
+                    except ValueError as exc:
+                        raise ValueError(f"{self.name}!{get_column_letter(col)}{row}: {exc}") from exc
+                if isinstance(value, str) and INVALID_XML.search(value):
+                    raise ValueError(f"Invalid XML character at {self.name}!{get_column_letter(col)}{row}.")
+                if type(value) is int and abs(value) >= 10**15:
+                    raise ValueError(f"Use text for long integers at {self.name}!{get_column_letter(col)}{row}.")
         return self
 
 
 class GenerateExcelRequest(OfficeOutput, extra="forbid"):
+    layout: ExcelLayout = Field(default_factory=ExcelLayout)
     file_name: FileName
     sheets: list[Sheet] = Field(min_length=1, max_length=32)
 
@@ -61,7 +133,10 @@ class GenerateExcelRequest(OfficeOutput, extra="forbid"):
     def check_workbook(self):
         if len({s.name.casefold() for s in self.sheets}) != len(self.sheets):
             raise ValueError("Worksheet names must be unique.")
-        if sum((len(s.rows)+1)*len(s.headers) for s in self.sheets) > 100000:
+        tables = [s.table_name.casefold() for s in self.sheets if s.table_name]
+        if len(set(tables)) != len(tables):
+            raise ValueError("Table names must be unique across the workbook.")
+        if sum((len(s.rows)+s.header_row+s.has_totals)*len(s.headers) for s in self.sheets) > 100000:
             raise ValueError("A workbook can contain at most 100000 cells.")
         return self
 

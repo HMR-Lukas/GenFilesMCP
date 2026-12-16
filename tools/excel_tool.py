@@ -1,31 +1,170 @@
 from io import BytesIO
+from math import ceil
 
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.cell.rich_text import CellRichText
+from openpyxl.worksheet.table import Table, TableColumn, TableFormula
+from openpyxl.worksheet.filters import AutoFilter
 
 from utils.office_export import publish_office
+from utils.authorization import _get_bearer_token
+from utils.download_file import download_file
+from utils.design_library import load_excel_design
+from utils.excel_design import ExcelLayout
+from utils.excel_columns import ExcelColumn
+from utils.excel_formulas import compile_formulas
+from utils.excel_calculation import with_calculated_values
+from utils.excel_read import ExcelError, inspect_excel, verify_excel
 
 
-def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_name, output_format="original", quality_check=False):
+def inspect_uploaded_excel(file_id, request, url, sheet, area, offset):
+    source = download_file(url, _get_bearer_token(request), file_id)
+    if isinstance(source, dict):
+        return source
+    try:
+        return inspect_excel(source, sheet, area, offset)
+    except ExcelError as exc:
+        return {"error": {"message": str(exc)}}
+    except Exception:
+        return {"error": {"message": "Invalid, unsupported or oversized XLSX package."}}
+
+
+def build_excel(sheets, design):
+    def rgb(value):
+        return "FF" + value.lstrip("#") if value else None
+
+    heading = Font(name=design.heading_font or design.font_name or "Calibri", size=design.font_size,
+                   color=rgb(design.header_text_color), bold=True)
+    body = Font(name=design.font_name or "Calibri", size=design.font_size,
+                color=rgb(design.text_color))
+    header_fill = PatternFill("solid", fgColor=rgb(design.header_color))
+    stripe = PatternFill("solid", fgColor=rgb(design.stripe_color)) if design.stripe_color else None
+    title_font = Font(name=heading.name, size=design.font_size + 5, bold=True, color=heading.color)
+    general = ExcelColumn()
+    formulas = compile_formulas(sheets)
     book = Workbook()
     book.remove(book.active)
     for spec in sheets:
         sheet = book.create_sheet(spec.name)
-        sheet.freeze_panes = "A2"
-        widths = [10] * len(spec.headers)
-        for row, values in enumerate([spec.headers, *spec.rows], 1):
+        header = spec.header_row
+        totals = spec.has_totals
+        columns = [spec.columns.get(name, general) for name in spec.headers]
+        sheet.freeze_panes = f"A{header+1}"
+        sheet.sheet_view.showGridLines = design.gridlines
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.print_title_rows = f"1:{header}"
+        if spec.table_name:
+            fields = []
+            for i, (name, setting) in enumerate(zip(spec.headers, columns), 1):
+                field = TableColumn(id=i, name=name, totalsRowFunction="countNums" if setting.total == "count" else setting.total)
+                if setting.formula:
+                    first = formulas[spec.name, f"{get_column_letter(i)}{header+1}"]
+                    field.calculatedColumnFormula = TableFormula(attr_text=first[1:])
+                if i == 1 and spec.total_label:
+                    field.totalsRowLabel = spec.total_label
+                fields.append(field)
+            table = Table(displayName=spec.table_name, ref=spec.table_ref, tableColumns=fields,
+                          totalsRowCount=int(totals), totalsRowShown=totals,
+                          autoFilter=AutoFilter(ref=spec.data_ref))
+            sheet.add_table(table)
+        elif design.auto_filter:
+            sheet.auto_filter.ref = spec.data_ref
+        if spec.title:
+            if len(columns) > 1:
+                sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(columns))
+            title = sheet.cell(1, 1, spec.title)
+            title.data_type = "s"
+            title.font = title_font
+            title.fill = header_fill
+            title.alignment = Alignment(horizontal="left", vertical="center", indent=1, wrap_text=True)
+        widths = [c.width or 10 for c in columns]
+        rows = [spec.headers, *spec.rows]
+        if totals:
+            rows.append(spec.total_row)
+        for row, values in enumerate(rows, header):
+            height = 1
+            is_total = row > header + len(spec.rows)
             for col, value in enumerate(values, 1):
-                cell = sheet.cell(row, col, value)
-                if isinstance(value, str):
+                setting = columns[col-1]
+                is_header = row == header
+                formula = formulas.get((spec.name, f"{get_column_letter(col)}{row}"))
+                if formula:
+                    value = formula
+                elif not is_header and not is_total:
+                    value = setting.convert(value)
+                # Preserve empty text separately from a missing value on reload.
+                cell = sheet.cell(row, col, CellRichText([""]) if value == "" else value)
+                if isinstance(value, str) and not formula:
                     cell.data_type = "s"
-                if row == 1:
-                    cell.fill = PatternFill("solid", fgColor="185D61")
-                    cell.font = Font(color="FFFFFF", bold=True)
-                widths[col-1] = min(60, max(widths[col-1], len(str(value)) + 3))
+                if is_header or is_total:
+                    cell.font = heading
+                    cell.fill = header_fill
+                else:
+                    if design.font_name or design.text_color or design.font_size != 11:
+                        cell.font = body
+                    if stripe and (row-header) % 2:
+                        cell.fill = stripe
+                if not is_header and (not is_total or formula) and setting.type != "general":
+                    cell.number_format = "#,##0" if is_total and setting.total == "count" else setting.format_code
+                if formula:
+                    # Reserve space before recalculation. The cache pass expands for larger results.
+                    lines = [""]
+                    if not setting.width:
+                        widths[col-1] = max(widths[col-1], min(design.max_width, 16))
+                elif is_header or is_total:
+                    lines = (value or "").split("\n")
+                else:
+                    lines = setting.display(value).split("\n")
+                numeric = setting.type in ("integer", "number", "currency", "percent")
+                horizontal = setting.align
+                if not horizontal:
+                    if numeric:
+                        horizontal = "right"
+                    elif formula:
+                        horizontal = "right"
+                    elif is_header or setting.type in ("text", "date") or isinstance(value, str):
+                        horizontal = "left"
+                    elif type(value) in (float, int):
+                        horizontal = "right"
+                indent = int(bool(spec.table_name) and horizontal in ("left", "right"))
+                padding = 5 if is_header and (spec.table_name or design.auto_filter) else 3
+                padding += indent * 2
+                scale = design.font_size / 11
+                width = max(map(len, lines)) * scale + padding
+                limit = setting.width or design.max_width
+                wrap = len(lines) > 1 or width > limit
+                if wrap:
+                    height = max(height, sum(max(1, ceil(len(line)*scale / (limit-padding))) for line in lines))
+                if is_header or is_total or wrap or setting.align or spec.table_name:
+                    cell.alignment = Alignment(horizontal=horizontal, indent=indent,
+                                               vertical="center", wrap_text=wrap)
+                if not setting.width:
+                    widths[col-1] = min(limit, max(widths[col-1], width))
+            if row == header or height > 1 or spec.table_name:
+                sheet.row_dimensions[row].height = min(405, design.font_size * 1.35 * height + 8)
+        if spec.title:
+            lines = sum(max(1, ceil(len(line) * (design.font_size+5) / 11 / (sum(widths)-4)))
+                        for line in spec.title.split("\n"))
+            sheet.row_dimensions[1].height = min(405, (design.font_size+5)*1.5*lines + 12)
+        if sum(widths) > 100:
+            sheet.page_setup.orientation = "landscape"
         for col, width in enumerate(widths, 1):
             sheet.column_dimensions[get_column_letter(col)].width = width
     buffer = BytesIO()
     book.save(buffer)
     buffer.seek(0)
+    if formulas:
+        buffer = with_calculated_values(buffer, sheets, formulas, design)
+    verify_excel(buffer, sheets, formulas)
+    return buffer
+
+
+def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_name,
+                   output_format="original", quality_check=False, layout=None):
+    design = load_excel_design(layout or ExcelLayout(), request, url)
+    buffer = build_excel(sheets, design)
     return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name, output_format, quality_check)

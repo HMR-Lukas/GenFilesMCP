@@ -7,11 +7,12 @@ With Docker Compose, put files in these folders next to `docker-compose.yml`.
 | Folder | Files | How to select them |
 | --- | --- | --- |
 | [designs/templates](../designs/templates/) | Word design references (.docx) or layout settings (.json) | Exact filename in `layout.template_name` |
+| [designs/templates](../designs/templates/) | [Excel designs](excel.md) ending in .excel.json | Exact filename from `excel_templates` in `layout.template_name` |
 | [designs/fonts](../designs/fonts/) | TrueType (.ttf) or OpenType (.otf) | Internal family name in `layout.font_name` or `layout.heading_font` |
 
 To keep designs outside the checkout, set `GENFILES_DESIGN_DIR` to an absolute host directory containing `templates` and `fonts`. For example, on Windows use `GENFILES_DESIGN_DIR=C:/GenFiles/designs`. Apply configuration changes with `docker compose up -d --build` using your usual Compose files.
 
-The container reads the shared folders through a read-only mount. Add or replace files on the host without rebuilding. Keep templates directly in `templates` and use short, plain filenames such as `Brand 2026.docx`. Copy [Coffee.json](../designs/templates/Coffee.json) to a new name before editing. The sample is tracked by Git. Other files in these two folders are ignored by default.
+The container reads the shared folders through a read-only mount. Add or replace files on the host without rebuilding. Keep templates directly in `templates` and use short, plain filenames such as `Brand 2026.docx`. Copy [Coffee.json](../designs/templates/Coffee.json) or [Coffee.excel.json](../designs/templates/Coffee.excel.json) to a new name before editing. Both samples are tracked by Git. Other files in these two folders are ignored by default.
 
 Call `list_design_assets` to see filenames, presets, available PDF font families and whether personal storage is active. If Open WebUI cached the tool list, reconnect the MCP server and start a fresh chat.
 

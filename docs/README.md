@@ -6,6 +6,7 @@ Start with the [feature overview](features.md) or go straight to the [example fi
 | --- | --- |
 | Set up the server | [Installation](installation.md) and [operating limits](safe-operation.md) |
 | Work with files in chat | [Attachments](installation.md#chat-attachments-over-mcp) and [usage examples](usage.md) |
+| Work with Excel | [Read cells, create workbooks and customize designs](excel.md) |
 | Design Word documents | [Page layout and covers](word-layout.md), [tables](tables.md), [templates and fonts](design-library.md) |
 | Update existing Word files | [Edit text and cells](usage.md#edit-a-word-document), [preview changes and compare versions](word-versions.md) |
 | Fill templates and track changes | [Placeholders, revisions, sections and watermarks](word-advanced.md) |

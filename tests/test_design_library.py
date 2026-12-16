@@ -73,6 +73,21 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(result["shared_templates"], ["Brand.json"])
         self.assertEqual([item["name"] for item in result["personal"]["files"]], ["Brand.json", "Private.json"])
 
+    def test_excel_design_scopes_and_validation(self):
+        from utils.excel_design import ExcelLayout
+        layout = ExcelLayout(template_name="Brand.excel.json", auto_filter=False)
+        (self.shared / "templates" / layout.template_name).write_bytes(b'{"preset":"modern"}')
+        self.upload(layout.template_name, b'{"preset":"finance","auto_filter":true}')
+        style = library.load_excel_design(layout, self.request, "webui")
+        self.assertEqual(style.preset, "finance")
+        self.assertFalse(style.auto_filter)
+        self.uid.return_value = "two"
+        self.assertEqual(library.load_excel_design(layout, self.request, "webui").preset, "modern")
+        with self.assertRaises(ValueError):
+            self.upload("Bad.excel.json", b'{"template_name":"Brand.excel.json"}')
+        with self.assertRaises(ValueError):
+            library.load_design(WordLayout(template_name=layout.template_name), self.request, "webui")
+
     def test_repeat_upload_does_not_replace_a_design(self):
         self.upload("a.json", b"{}")
         self.upload("a.json", b"{}")

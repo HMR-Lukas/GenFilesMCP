@@ -76,6 +76,8 @@ The assistant uses `chat_context` to locate the upload, reads paragraph and cell
 
 ### Excel
 
+See [Excel designs and inspection](excel.md) for presets, saved templates and custom fonts.
+
 > Create a workbook with two sheets for coffee and tea. Include item, quantity and unit price. Use numbers for prices and return the spreadsheet and PDF.
 
 ### PowerPoint
