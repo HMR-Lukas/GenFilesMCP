@@ -169,4 +169,63 @@ Provide one value per column, including null for each calculated column. Dates u
 
 The editor repeats styles from the last two data rows, translates relative calculated-column references, extends the filter and moves a native totals row. A1 ranges that span all data rows expand, including references on other sheets. Direct references to totals follow them. Partial data ranges stay fixed. Only supported numeric formulas can be recalculated.
 
-Append at most 1,000 new cells in a single native table at the bottom of its worksheet. The table must have at least one data row. Layouts with content below the table, charts, drawings, unsupported named ranges, active filters, sort settings, conditional formatting or validation may require manual editing.
+Append at most 1,000 new cells in a single native table at the bottom of its worksheet. The table must have at least one data row. Linked dashboard charts, whole-column highlights and literal dropdowns created by the generator expand with the table. Content below the table, drawings on the data sheet, unsupported ranges, chart caches, active filters and sort settings may prevent expansion.
+
+## Linked dashboards
+
+Use the following `generate_excel` body for a summary page followed by the editable source table.
+
+```json
+{
+  "file_name": "Quarter",
+  "layout": {"preset": "modern"},
+  "dashboard": {
+    "title": "First quarter",
+    "source_sheet": "Monthly",
+    "metrics": [
+      {"label": "Revenue", "column": "Revenue", "aggregate": "sum"},
+      {"label": "Costs", "column": "Costs", "aggregate": "sum"},
+      {"label": "Profit", "column": "Profit", "aggregate": "sum"}
+    ],
+    "charts": [
+      {"type": "column", "title": "Revenue and costs", "category": "Month", "series": ["Revenue", "Costs"]},
+      {"type": "line", "title": "Monthly profit", "category": "Month", "series": ["Profit"]}
+    ]
+  },
+  "sheets": [{
+    "name": "Monthly",
+    "table_name": "MonthlyResults",
+    "headers": ["Month", "Revenue", "Costs", "Profit"],
+    "columns": {
+      "Revenue": {"type": "currency", "highlight": "data_bar"},
+      "Costs": {"type": "currency"},
+      "Profit": {"type": "currency", "formula": "[Revenue]-[Costs]", "highlight": "negative", "total": "sum"}
+    },
+    "rows": [["Jan", 12000, 8000, null], ["Feb", 15500, 8500, null], ["Mar", 14300, 7600, null]]
+  }]
+}
+```
+
+The optional dashboard is the first worksheet and counts toward the workbook limits. Its default name is Dashboard. Use up to four metrics and one or two native charts. Metrics use sum, average, count, min or max over all data rows, including filtered rows. Each chart uses the source rows in their original order, excluding totals. Pre-aggregate repeated categories if needed. Bar, column and line charts accept one to four numeric series and up to 1,000 rows. Pie charts accept one series and up to 12 rows. Inspect the chart titles and linked ranges with `inspect_xlsx`. The overview lists up to 12 charts per sheet and eight series per chart.
+
+Use `highlight` on a numeric column for `negative`, `data_bar` or `color_scale`. Use `choices` on a text input column for a dropdown, for example `{"type":"text","choices":["North","South"]}`. Keep the list to 50 distinct labels and at most 253 characters including separators. Omit commas, double quotes and semicolons inside labels.
+
+## Analyze an upload
+
+Inspect the headings and then call `analyze_xlsx` with a `body` like this.
+
+```json
+{
+  "file_id": "upload-id",
+  "sheet": "Orders",
+  "range": "A1:F301",
+  "column": "Revenue",
+  "group_by": "Order date",
+  "by_month": true,
+  "filters": {"Region": "North"}
+}
+```
+
+The rectangle starts with unique text headings and excludes totals. Filters use exact equality and all conditions must match. Hidden rows are included. Excel dates and ISO dates can be grouped by month. Omit grouping for a single summary. Each group reports numeric count, sum, mean, minimum, maximum, missing values and non-numeric inputs. Zero counts as a number. Groups without numeric values return null aggregates. Missing formula results stop analysis. Stored values can be stale and are reported separately.
+
+This tool creates no upload. It uses the same package limits as workbook comparison, allows at most eight filters and 100 groups, and returns the sheet, range, version, rows scanned and rows matched.

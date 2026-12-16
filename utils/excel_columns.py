@@ -11,6 +11,9 @@ class FormulaCell(BaseModel, extra="forbid"):
 
 
 class ExcelColumn(BaseModel, extra="forbid"):
+    highlight: Literal["data_bar", "color_scale", "negative"] | None = None
+    choices: list[str] | None = Field(None, min_length=1, max_length=50,
+                                     description="Literal text options for a dropdown.")
     formula: str | None = Field(None, min_length=1, max_length=400,
                                 description="Numeric expression for all rows, e.g. ROUND([Qty]*[Price],2). Supply null in the rows.")
     total: Literal["sum", "average", "min", "max", "count"] | None = None
@@ -22,6 +25,14 @@ class ExcelColumn(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def check_options(self):
+        if self.highlight and self.type in ("text", "date"):
+            raise ValueError("Conditional highlighting requires a numeric column.")
+        if self.choices:
+            if self.type not in ("text", "general") or self.formula or self.highlight:
+                raise ValueError("Dropdowns require a text or general input column.")
+            if (len(",".join(self.choices)) > 253 or len(set(self.choices)) != len(self.choices)
+                    or any(not item.strip() or re.search(r'[,;"\x00-\x1f\ufffe\uffff]', item) for item in self.choices)):
+                raise ValueError("Use unique short dropdown labels without commas, semicolons or quotes.")
         if self.type in ("text", "date") and (self.formula or self.total):
             raise ValueError("Formulas and totals require numeric or general columns.")
         if self.currency and self.type != "currency":
@@ -50,6 +61,8 @@ class ExcelColumn(BaseModel, extra="forbid"):
         return "#,##0" + fraction + suffix
 
     def convert(self, value):
+        if self.choices and value is not None and value not in self.choices:
+            raise ValueError("Value is not a dropdown option.")
         if value is None or self.type == "general":
             return value
         if self.type == "date":

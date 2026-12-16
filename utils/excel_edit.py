@@ -98,6 +98,7 @@ class Package:
         self.source = source
         self.sheets = {}
         self.updated_tables = {}
+        self.updated_charts = {}
         with ZipFile(source) as archive:
             book = _root(archive, "xl/workbook.xml")
             props = book.find("{*}workbookPr")
@@ -170,6 +171,7 @@ class Package:
         output = BytesIO()
         changed = {s.path: s.root for s in self.sheets.values() if s.dirty}
         changed.update(self.updated_tables)
+        changed.update(self.updated_charts)
         with ZipFile(self.source) as original, ZipFile(output, "w") as out:
             for part in original.infolist():
                 root = changed.get(part.filename)
@@ -312,6 +314,10 @@ def edit_copy(source, changes, append_rows=None):
     if next(_differences(package, saved), None) is not None:
         raise ExcelError("Saved cells differ from the planned changes.")
     changed = {s.path for s in package.sheets.values() if s.dirty}
+    for path, chart in package.updated_charts.items():
+        if saved.parts.get(path) != sha256(etree.tostring(chart, encoding="utf-8")).digest():
+            raise ExcelError("Unexpected change to the expanded chart.")
+        changed.add(path)
     for path, table in package.updated_tables.items():
         actual = saved.sheets[append_rows.sheet].table_parts.get(path)
         if actual is None or etree.tostring(actual) != etree.tostring(table):

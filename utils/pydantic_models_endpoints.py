@@ -117,7 +117,7 @@ class Sheet(BaseModel, extra="forbid"):
                 if row > self.header_row and setting and setting.formula and value is not None:
                     raise ValueError(f"Use null in calculated column at {self.name}!{get_column_letter(col)}{row}.")
                 if isinstance(value, FormulaCell):
-                    if setting and setting.type in ("text", "date"):
+                    if setting and (setting.type in ("text", "date") or setting.choices):
                         raise ValueError("Formula cells must be numeric.")
                     continue
                 if row > self.header_row and setting:
@@ -132,7 +132,29 @@ class Sheet(BaseModel, extra="forbid"):
         return self
 
 
+class DashboardMetric(BaseModel, extra="forbid"):
+    label: str = Field(min_length=1, max_length=36)
+    column: CellText
+    aggregate: Literal["sum", "average", "count", "min", "max"] = "sum"
+
+
+class DashboardChart(BaseModel, extra="forbid"):
+    type: Literal["bar", "column", "line", "pie"]
+    title: str = Field(min_length=1, max_length=64)
+    category: CellText
+    series: list[CellText] = Field(min_length=1, max_length=4)
+
+
+class ExcelDashboard(BaseModel, extra="forbid"):
+    name: str = Field("Dashboard", min_length=1, max_length=31)
+    title: str = Field(min_length=1, max_length=80)
+    source_sheet: str = Field(min_length=1, max_length=31)
+    metrics: list[DashboardMetric] = Field(default_factory=list, max_length=4)
+    charts: list[DashboardChart] = Field(min_length=1, max_length=2)
+
+
 class GenerateExcelRequest(OfficeOutput, extra="forbid"):
+    dashboard: ExcelDashboard | None = None
     layout: ExcelLayout = Field(default_factory=ExcelLayout)
     file_name: FileName
     sheets: list[Sheet] = Field(min_length=1, max_length=32)
@@ -144,9 +166,24 @@ class GenerateExcelRequest(OfficeOutput, extra="forbid"):
         tables = [s.table_name.casefold() for s in self.sheets if s.table_name]
         if len(set(tables)) != len(tables):
             raise ValueError("Table names must be unique across the workbook.")
-        if sum((len(s.rows)+s.header_row+s.has_totals)*len(s.headers) for s in self.sheets) > 100000:
+        extra = 0
+        if self.dashboard:
+            if len(self.sheets) == 32 or self.dashboard.name.casefold() in {s.name.casefold() for s in self.sheets}:
+                raise ValueError("Reserve a unique sheet name and one sheet slot for the dashboard.")
+            extra = max(1, 3 * len(self.dashboard.metrics))
+        if sum((len(s.rows)+s.header_row+s.has_totals)*len(s.headers) for s in self.sheets) + extra > 100000:
             raise ValueError("A workbook can contain at most 100000 cells.")
         return self
+
+
+class AnalyzeExcelRequest(BaseModel, extra="forbid"):
+    file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
+    sheet: str = Field(min_length=1, max_length=31)
+    range: str = Field(max_length=24, description="A1 rectangle including headers but excluding totals.")
+    column: CellText
+    group_by: CellText | None = None
+    by_month: bool = False
+    filters: dict[str, CellText | bool | int | FiniteFloat | None] = Field(default_factory=dict, max_length=8)
 
 
 class ExcelChange(BaseModel, extra="forbid"):

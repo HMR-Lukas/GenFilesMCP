@@ -18,7 +18,7 @@ Use the following values inside the MCP tool's `body` argument. For Word use [st
 {"file_name":"Menu","sheets":[{"name":"Coffee","headers":["Drink","Price"],"rows":[["Espresso",2.8],["Latte",3.5]]}],"output_format":"both"}
 ```
 
-Each sheet has one header row. Values can be text, numbers, booleans, null or explicit numeric formula objects. Formula-like text stays literal. Supply integers longer than 15 digits as text. The generator supports up to 32 sheets, 256 columns and 10,000 data rows per sheet, with 100,000 cells per workbook. See [Excel](excel.md) for calculated columns, totals, workbook designs and read-only inspection. Charts are outside this interface.
+Each sheet has one header row. Values can be text, numbers, booleans, null or explicit numeric formula objects. Formula-like text stays literal. Supply integers longer than 15 digits as text. The generator supports up to 32 sheets, 256 columns and 10,000 data rows per sheet, with 100,000 cells per workbook. See [Excel](excel.md) for calculated columns, totals, linked charts, dashboards and read-only analysis.
 
 ### generate_powerpoint
 

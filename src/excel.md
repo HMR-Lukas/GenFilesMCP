@@ -6,4 +6,8 @@ For a data list with unique headers and at least one row, set table_name to a un
 
 Absolute references like $B$2, COUNT(range) and IFERROR(numeric_expression,0) are supported. Avoid localized function names, semicolons, full-column references and text return values. Split expressions over 80 tokens into helper cells.
 
+For a dashboard or native charts add dashboard alongside sheets. Example {"source_sheet":"Sales","title":"Monthly sales","metrics":[{"label":"Revenue","column":"Sales","aggregate":"sum"}],"charts":[{"type":"column","title":"Sales by month","category":"Month","series":["Sales"]}]}. The dashboard becomes a separate first sheet. Do not duplicate its name in sheets. Use exact source headers and one source row per category. Charts preserve source order and exclude the totals row. Choose one or two of line, bar, column or pie. Use a single series and at most 12 categories for pie. Metrics support sum, average, count, min or max. All series must be numeric.
+
+For numeric column rules use highlight=data_bar, color_scale or negative. For dropdowns set choices to a short list of allowed text labels. Use analyze_xlsx for read-only questions about an uploaded file.
+
 Use layout.preset classic (default), modern (teal stripes and filters), finance (compact navy and filters) or minimal (light header). For a saved design or custom font first call list_design_assets. Choose an exact excel_templates filename in layout.template_name and family names in layout.font_name and layout.heading_font. Explicit layout settings override template settings. Do not use a Word template. Use output_format original, pdf or both. For reading existing workbooks use inspect_xlsx.

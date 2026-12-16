@@ -120,16 +120,41 @@ def _record(cell, strings, formats):
     return result
 
 
+def _chart_info(archive, drawing):
+    links = _links(archive, drawing)
+    for chart in _root(archive, drawing).iter("{*}chart"):
+        path = links.get(_relationship_id(chart))
+        if not path or not path.startswith("xl/charts/"):
+            continue
+        root = _root(archive, path)
+        plot = root.find(".//{*}plotArea")
+        if plot is None:
+            continue
+        title = "".join(t.text or "" for t in root.findall(".//{*}chart/{*}title//{*}t"))
+        for item in plot:
+            if not isinstance(item.tag, str) or not item.tag.endswith("Chart"):
+                continue
+            kind = etree.QName(item).localname.removesuffix("Chart")
+            direction = item.find("{*}barDir")
+            if kind == "bar" and direction is not None and direction.get("val") == "col":
+                kind = "column"
+            series = item.findall("{*}ser")
+            yield dict(type=kind, title=title[:120], series=[
+                {"categories": s.findtext("{*}cat/{*}*/{*}f"), "values": s.findtext("{*}val/{*}*/{*}f")}
+                for s in series[:8]], truncated=len(series) > 8 or len(title) > 120)
+
+
 def _scan(archive, part, bounds, budget, deadline):
     first_x, first_y, last_x, last_y = 16385, 1048577, 0, 0
     tables, merges, selected, details = [], [], {}, []
+    charts = []
     truncated = False
     links = _links(archive, part)
     row = col = 0
     # Streaming over explicit cells avoids expanding sparse worksheet dimensions.
     with archive.open(part) as stream:
         for event, node in etree.iterparse(stream, events=("start", "end"),
-                tag=("{*}row", "{*}c", "{*}mergeCell", "{*}tablePart"),
+                tag=("{*}row", "{*}c", "{*}mergeCell", "{*}tablePart", "{*}drawing"),
                 resolve_entities=False, no_network=True):
             if monotonic() > deadline:
                 raise ExcelError("Workbook scan exceeded 20 seconds.")
@@ -155,6 +180,14 @@ def _scan(archive, part, bounds, budget, deadline):
                     selected[x, y] = node
                     node.getparent().remove(node)
                     continue
+            elif tag == "drawing" and not bounds:
+                drawing = links.get(_relationship_id(node))
+                if drawing and drawing.startswith("xl/drawings/"):
+                    for chart in _chart_info(archive, drawing):
+                        if len(charts) >= 12:
+                            truncated = True
+                            break
+                        charts.append(chart)
             elif tag == "mergeCell" and not bounds:
                 if len(merges) < MAX_OBJECTS:
                     merges.append(node.get("ref"))
@@ -175,7 +208,7 @@ def _scan(archive, part, bounds, budget, deadline):
             while node.getprevious() is not None:
                 del node.getparent()[0]
     used = f"{get_column_letter(first_x)}{first_y}:{get_column_letter(last_x)}{last_y}" if last_x else None
-    return dict(used_range=used, tables=tables, table_details=details,
+    return dict(used_range=used, tables=tables, table_details=details, charts=charts,
                 merged_ranges=merges, truncated=truncated), selected, budget
 
 
@@ -245,7 +278,7 @@ def inspect_excel(source, sheet=None, area=None, offset=0):
         if sheet is not None:
             raise ExcelError("Unknown worksheet. Inspect the workbook first.")
         if any(s["truncated"] for s in summary):
-            result["warnings"].append("Only the first 100 tables and merges per worksheet are listed.")
+            result["warnings"].append("Overview limited to 100 tables, 100 merges and 12 charts per sheet.")
         if len(json.dumps(summary).encode()) > PAGE_BYTES:
             raise ExcelError("Workbook overview exceeds response size limit.")
         return dict(result, sheets=summary)

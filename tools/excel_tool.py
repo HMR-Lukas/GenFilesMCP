@@ -10,6 +10,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.worksheet.table import Table, TableColumn, TableFormula
 from openpyxl.worksheet.filters import AutoFilter
+from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.formatting.rule import CellIsRule, ColorScaleRule, DataBarRule
 
 from utils.office_export import publish_office
 from utils.authorization import _get_bearer_token
@@ -19,6 +21,8 @@ from utils.excel_design import ExcelLayout
 from utils.excel_columns import ExcelColumn
 from utils.excel_formulas import compile_formulas
 from utils.excel_calculation import with_calculated_values
+from utils.excel_dashboard import prepare_dashboard, draw_dashboard, verify_charts
+from utils.excel_analysis import analyze_excel
 from utils.excel_edit import Package, compare_packages, edit_copy, version
 from utils.request_guard import current_owner
 from utils.excel_read import ExcelError, inspect_excel, verify_excel
@@ -73,11 +77,13 @@ def edit_uploaded_excel(body, request, url, enable_knowledge, knowledge_name):
     return {**result, "comparison": report, "preview_only": False}
 
 
-def inspect_uploaded_excel(file_id, request, url, sheet, area, offset):
+def inspect_uploaded_excel(file_id, request, url, sheet=None, area=None, offset=0, *, analysis=None):
     source = download_file(url, _get_bearer_token(request), file_id)
     if isinstance(source, dict):
         return source
     try:
+        if analysis is not None:
+            return analyze_excel(source, analysis)
         return inspect_excel(source, sheet, area, offset)
     except ExcelError as exc:
         return {"error": {"message": str(exc)}}
@@ -85,7 +91,33 @@ def inspect_uploaded_excel(file_id, request, url, sheet, area, offset):
         return {"error": {"message": "Invalid, unsupported or oversized XLSX package."}}
 
 
-def build_excel(sheets, design):
+def _column_rules(sheet, spec, columns):
+    if not spec.rows:
+        return
+    for i, setting in enumerate(columns, 1):
+        letter = get_column_letter(i)
+        area = f"{letter}{spec.header_row+1}:{letter}{spec.header_row+len(spec.rows)}"
+        if setting.choices:
+            validation = DataValidation(type="list", formula1='"' + ",".join(setting.choices) + '"',
+                                        allow_blank=True, showErrorMessage=True, errorStyle="stop")
+            sheet.add_data_validation(validation)
+            validation.add(area)
+        if setting.highlight == "negative":
+            rule = CellIsRule(operator="lessThan", formula=["0"], fill=PatternFill("solid", fgColor="FFFCE3DE"))
+        elif setting.highlight == "data_bar":
+            rule = DataBarRule(start_type="min", end_type="max", color="FF55B5AB")
+        elif setting.highlight == "color_scale":
+            rule = ColorScaleRule(start_type="min", start_color="FFF4B7A9", mid_type="percentile",
+                                  mid_value=50, mid_color="FFFFF1C6", end_type="max", end_color="FF84D5BF")
+        else:
+            continue
+        sheet.conditional_formatting.add(area, rule)
+
+
+def build_excel(sheets, design, dashboard=None):
+    if dashboard:
+        summary, source = prepare_dashboard(sheets, dashboard)
+        sheets = [summary, *sheets]
     def rgb(value):
         return "FF" + value.lstrip("#") if value else None
 
@@ -105,6 +137,7 @@ def build_excel(sheets, design):
         header = spec.header_row
         totals = spec.has_totals
         columns = [spec.columns.get(name, general) for name in spec.headers]
+        _column_rules(sheet, spec, columns)
         sheet.freeze_panes = f"A{header+1}"
         sheet.sheet_view.showGridLines = design.gridlines
         sheet.sheet_properties.pageSetUpPr.fitToPage = True
@@ -208,17 +241,21 @@ def build_excel(sheets, design):
             sheet.page_setup.orientation = "landscape"
         for col, width in enumerate(widths, 1):
             sheet.column_dimensions[get_column_letter(col)].width = width
+    if dashboard:
+        draw_dashboard(book, summary, source, dashboard, design)
     buffer = BytesIO()
     book.save(buffer)
     buffer.seek(0)
     if formulas:
         buffer = with_calculated_values(buffer, sheets, formulas, design)
     verify_excel(buffer, sheets, formulas)
+    if dashboard:
+        verify_charts(buffer, dashboard, source)
     return buffer
 
 
 def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_name,
-                   output_format="original", quality_check=False, layout=None):
+                   output_format="original", quality_check=False, layout=None, dashboard=None):
     design = load_excel_design(layout or ExcelLayout(), request, url)
-    buffer = build_excel(sheets, design)
+    buffer = build_excel(sheets, design, dashboard)
     return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name, output_format, quality_check)

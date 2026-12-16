@@ -185,6 +185,17 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(load_workbook(self.upload.call_args.kwargs["file_data"]).active["B3"].value, 7)
             self.assertEqual(load_workbook(src).active.max_row, 2)
 
+    async def test_excel_dashboard_analysis(self):
+        src = await self.render("excel", sheets=[{"name": "Sales", "headers": ["Item", "Price"],
+                    "rows": [["Tea", 5], ["Coffee", 7]]}], dashboard={"source_sheet": "Sales", "title": "Prices",
+                    "charts": [{"type": "bar", "category": "Item", "series": ["Price"], "title": "Price per item"}]})
+        self.assertEqual(load_workbook(src).sheetnames, ["Dashboard", "Sales"])
+        with patch("tools.excel_tool.download_file", return_value=src):
+            body = {"file_id": "upload", "sheet": "Sales", "range": "A1:B3", "column": "Price"}
+            result = await self.client.call_tool("analyze_xlsx", {"body": body})
+            self.assertEqual(result.structured_content["groups"][0]["sum"], 12)
+            self.upload.assert_not_called()
+
     async def test_native_excel_table(self):
         src = await self.render("excel", layout={"preset": "modern"}, sheets=[{
             "name": "Verkauf", "title": "Verkauf im Dezember", "table_name": "Verkaufsdaten",
