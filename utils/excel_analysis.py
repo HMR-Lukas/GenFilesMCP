@@ -1,35 +1,82 @@
 """Read-only aggregation over an explicit worksheet rectangle."""
 from datetime import date
 from math import fsum, isfinite
+import re
+from time import monotonic
+from zipfile import ZipFile
 
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, from_excel
 
-from utils.excel_edit import Package, version
-from utils.excel_read import ExcelError, _bounds
+from utils.excel_edit import version
+from utils.excel_read import (MAX_CELLS, ExcelError, _bounds, _formats, _links, _record,
+                              _relationship_id, _root, _scan, _selected_strings)
+from utils.file_limits import check_office
+
+
+def _read_range(source, query, bounds):
+    left, header, right, bottom = bounds
+    if bottom <= header or (right-left+1)*(bottom-header+1) > 100_000:
+        raise ExcelError("Select headers and at least one data row within 100000 cells.")
+    if query.by_month and not query.group_by:
+        raise ExcelError("Select a date column as group_by for monthly analysis.")
+    check_office(source, "xlsx")
+    deadline = monotonic() + 20
+    with ZipFile(source) as archive:
+        book = _root(archive, "xl/workbook.xml")
+        entries = [e for e in book.findall("{*}sheets/{*}sheet") if e.get("name") == query.sheet]
+        if len(entries) != 1:
+            raise ExcelError("Choose a single existing worksheet.")
+        props = book.find("{*}workbookPr")
+        mac = props is not None and props.get("date1904") in ("1", "true")
+        path = _links(archive, "xl/workbook.xml")[_relationship_id(entries[0])]
+        if not path.startswith("xl/worksheets/"):
+            raise ExcelError("Unsupported worksheet relationship.")
+        info, cells, _ = _scan(archive, path, bounds, MAX_CELLS, deadline, include_tables=True)
+        if info["truncated"]:
+            raise ExcelError("Analysis supports at most 100 tables per worksheet.")
+        if not info["used_range"]:
+            raise ExcelError("Empty worksheet.")
+        _, _, max_col, max_row = _bounds(info["used_range"])
+        if right > max_col or bottom > max_row:
+            raise ExcelError("Choose a range inside the inspected worksheet.")
+        for table, detail in zip(info["tables"], info["table_details"]):
+            a, _, c, d = _bounds(table["range"])
+            if detail["totals_rows"] and header < d <= bottom and left <= c and right >= a:
+                raise ExcelError("Exclude the native totals row from the analysis range.")
+        strings = _selected_strings(archive, cells, deadline)
+        formats = _formats(archive)
+    for (col, row), node in cells.items():
+        formula = node.findtext("{*}f") or ""
+        if row <= header or not re.match(r"\s*SUBTOTAL\s*\(", formula, re.I):
+            continue
+        letter = get_column_letter(col)
+        ref = re.fullmatch(r"SUBTOTAL\(\d+,([A-Z]+)(\d+):([A-Z]+)(\d+)\)",
+                           re.sub(r"[\s$]", "", formula).upper())
+        # A horizontal per-row calculation does not aggregate preceding detail rows.
+        if ref and int(ref[2]) == int(ref[4]) == row:
+            continue
+        if (ref and row == bottom and ref[1] == ref[3] == letter
+                and header < int(ref[2]) <= int(ref[4]) < row):
+            area = f"{get_column_letter(left)}{header}:{get_column_letter(right)}{bottom-1}"
+            raise ExcelError(f"Exclude the SUBTOTAL row at {query.sheet}!{letter}{row}. Use {area}.")
+        raise ExcelError(f"Review SUBTOTAL at {query.sheet}!{letter}{row} and select detail rows only.")
+    return cells, strings, formats, mac
 
 
 def analyze_excel(source, query):
-    left, header, right, bottom = _bounds(query.range)
-    if bottom <= header or (right-left+1)*(bottom-header+1) > 100_000:
-        raise ExcelError("Select headers and at least one data row within 100000 cells.")
-    package = Package(source)
-    sheet = package.sheets.get(query.sheet)
-    if not sheet or right > sheet.max_column or bottom > sheet.max_row:
-        raise ExcelError("Choose a range inside the inspected worksheet.")
-    if query.by_month and not query.group_by:
-        raise ExcelError("Select a date column as group_by for monthly analysis.")
-    for (a, b, c, d), totals, _ in sheet.tables:
-        if totals and header < d <= bottom and left <= c and right >= a:
-            raise ExcelError("Exclude the native totals row from the analysis range.")
+    bounds = _bounds(query.range)
+    left, header, right, bottom = bounds
+    cells, strings, formats, mac = _read_range(source, query, bounds)
     cached = 0
 
     def read(col, row):
         nonlocal cached
         address = f"{get_column_letter(col)}{row}"
-        cell = package.record(sheet.cells.get(address))
-        if not cell:
+        node = cells.get((col, row))
+        if node is None:
             return None
+        cell = _record(node, strings, formats)
         kind, value = cell["type"], cell["value"]
         if kind == "formula":
             cached += 1
@@ -39,7 +86,7 @@ def analyze_excel(source, query):
         if kind == "error":
             raise ExcelError(f"Excel error at {query.sheet}!{address}.")
         if kind == "date_serial":
-            stamp = from_excel(value, MAC_EPOCH if package.date1904 else WINDOWS_EPOCH)
+            stamp = from_excel(value, MAC_EPOCH if mac else WINDOWS_EPOCH)
             return stamp.isoformat()[:10]
         return value
 

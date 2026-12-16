@@ -1,16 +1,13 @@
 """Extend a native Excel table into free rows without shifting unrelated cells."""
-from datetime import date
 import re
 from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl.formula.translate import Translator, TranslatorError
-from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils import coordinate_to_tuple, get_column_letter, range_boundaries, quote_sheetname
-from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, to_excel
 
 from utils.excel_columns import FormulaCell
-from utils.excel_edit import MAX_AREA, NS, _write
+from utils.excel_edit import MAX_AREA, NS, _check_dropdown, _typed_value, _write
 from utils.excel_formulas import TOKEN
 from utils.excel_read import ExcelError, _bounds, _root
 
@@ -100,13 +97,8 @@ def _extend_rules(sheet, bounds, last, rows):
         if x != end or not left <= x <= right or start != header+1 or stop != last:
             raise ExcelError("Only rules covering one complete data column can expand.")
         if rule.tag == NS+"dataValidation":
-            source = rule.findtext(NS+"formula1") or ""
-            if rule.get("type") != "list" or not re.fullmatch(r'"[^"]+"', source):
-                raise ExcelError("Only literal dropdown lists can expand.")
-            options = source[1:-1].split(",")
-            for record in rows:
-                if record[x-left] is not None and record[x-left] not in options:
-                    raise ExcelError(f"Value outside dropdown list in {get_column_letter(x)}.")
+            for i, record in enumerate(rows, last+1):
+                _check_dropdown(rule, record[x-left], f"{sheet.name}!{get_column_letter(x)}{i}")
         elif any(item.get("type") not in ("dataBar", "colorScale", "cellIs")
                  for item in rule.findall(NS+"cfRule")):
             raise ExcelError("Unsupported conditional formatting for expansion.")
@@ -141,25 +133,6 @@ def _extend_charts(package, sheet, bounds, last, count):
                     col = get_column_letter(x)
                     f.text = f"{prefix}${col}${start}:${col}${last+count}"
             package.updated_charts[path] = root
-
-
-def _typed_value(package, cell, value):
-    if value is None or isinstance(value, FormulaCell):
-        return value
-    code = package.formats[int(cell.get("s", 0))]
-    if is_date_format(code):
-        try:
-            parsed = date.fromisoformat(value)
-            if parsed.isoformat() != value or parsed.year < (1904 if package.date1904 else 1900):
-                raise ValueError
-        except (ValueError, TypeError):
-            raise ExcelError(f"Expected YYYY-MM-DD at {cell.get('r')}.") from None
-        return to_excel(parsed, MAC_EPOCH if package.date1904 else WINDOWS_EPOCH)
-    if code == "@" and not isinstance(value, str):
-        raise ExcelError(f"Expected text at {cell.get('r')}.")
-    if code and code.startswith(("#,##0", "0%","0.")) and type(value) not in (int, float):
-        raise ExcelError(f"Expected a numeric value at {cell.get('r')}.")
-    return value
 
 
 def expand_table(package, operation, targets):

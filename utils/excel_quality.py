@@ -1,5 +1,5 @@
 """Per-sheet XLSX checks against the actual PDF, with explicit coverage limits."""
-from collections import Counter
+from collections import Counter, defaultdict
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 import re
 from zipfile import ZipFile
@@ -149,6 +149,76 @@ def _charts(archive, package, sheet, actual, warn, skipped):
     return count
 
 
+def _row_tokens(tokens):
+    # Keep each sign attached to its own numeric field during alignment.
+    result = []
+    for token in tokens:
+        if result and result[-1] == "negative_sign" and token[0].isdigit():
+            result[-1] = "-" + token
+        else:
+            result.append(token)
+    return tuple(result)
+
+
+def _check_rows(rows, rendered, pages, warn, skipped):
+    """Match unwrapped rows by a unique leading label and ordered numeric fields."""
+    candidates = []
+    labels = Counter()
+    for cells in rows.values():
+        cells.sort()
+        _, _, kind, key = cells[0]
+        if kind not in ("text", "date_serial"):
+            continue
+        labels[key] += 1
+        if any(c[2] == "number" for c in cells[1:]):
+            candidates.append(cells)
+    if not candidates:
+        return 0
+    lines = defaultdict(list)
+    for page in pages:
+        top = None
+        for word, x, y in sorted(rendered[page-1], key=lambda w: w[2]):
+            if top is None or y-top > 2:
+                top = y
+                line = []
+                lines[page, top] = line
+            line.append((x, word))
+    index = defaultdict(list)
+    for (page, _), line in lines.items():
+        tokens = _row_tokens(t for _, word in sorted(line) for t in _cell_tokens(word))
+        if tokens:
+            index[tokens[0]].append((page, tokens))
+
+    def shape(tokens):
+        return [None if t[0].isdigit() or t.startswith("-") else t for t in tokens]
+
+    checked = 0
+    for cells in candidates:
+        key = cells[0][3]
+        matches = index[key[0]]
+        if labels[key] != 1 or len(matches) > 100:
+            skipped.add("ambiguous_pdf_rows")
+            continue
+        found = [(page, line) for page, line in matches if line[:len(key)] == key]
+        if len(found) != 1:
+            skipped.add("ambiguous_pdf_rows")
+            continue
+        page, line = found[0]
+        # Compare shapes first so wrapping or extra fields cannot shift the columns.
+        expected = tuple(t for _, _, _, tokens in cells for t in tokens)
+        if shape(line) != shape(expected):
+            skipped.add("ambiguous_pdf_rows")
+            continue
+        actual = iter(line)
+        for col, address, kind, field in cells:
+            observed = tuple(next(actual) for _ in field)
+            if kind == "number":
+                checked += 1
+                if observed != field:
+                    warn("pdf_row_value_mismatch", address=address, column=get_column_letter(col), page=page)
+    return checked
+
+
 def inspect_workbook(source, rendered, outline, complete=True):
     package = Package(source)
     warnings, skipped, sheets = [], set(), []
@@ -186,6 +256,7 @@ def inspect_workbook(source, rendered, outline, complete=True):
                 for p in pages:
                     actual.update(tokens[p])
             remaining = actual.copy() if actual is not None else None
+            rows = defaultdict(list)
             hidden = set()
             for col in sheet.root.findall("{*}cols/{*}col"):
                 if col.get("hidden") in ("1", "true"):
@@ -215,9 +286,11 @@ def inspect_workbook(source, rendered, outline, complete=True):
                 if display is None:
                     skipped.add("unsupported_cell_format")
                     continue
-                required = Counter(_cell_tokens(display))
+                field = tuple(_cell_tokens(display))
+                required = Counter(field)
                 if not required:
                     continue
+                rows[row].append((col, address, kind, _row_tokens(field)))
                 expected_count += required.total()
                 summary["compared_cells"] += 1
                 missing = 0
@@ -230,6 +303,7 @@ def inspect_workbook(source, rendered, outline, complete=True):
                     summary["missing_cells"] += 1
                     code = "formula_result_not_found" if formula else "cell_content_not_found"
                     warn(code, address=address, column=get_column_letter(col))
+            summary["row_values_checked"] = _check_rows(rows, rendered, pages, warn, skipped)
             if visible:
                 summary["charts"] = _charts(archive, package, sheet, actual, warn, skipped)
             if summary["formulas"]:

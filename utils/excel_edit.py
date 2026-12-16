@@ -1,11 +1,15 @@
 """Edit a copy and verify changed worksheets and table definitions."""
+from datetime import date
 from hashlib import sha256
 from io import BytesIO
-from zipfile import ZipFile
 import json
+import re
+from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl import Workbook
+from openpyxl.styles.numbers import is_date_format
+from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, to_excel
 from openpyxl.utils import get_column_letter, coordinate_to_tuple
 
 from utils.excel_calculation import _results
@@ -63,6 +67,17 @@ class Worksheet:
             self.table_parts[table_path] = table
             self.tables.append((_bounds(table.get("ref")), int(table.get("totalsRowCount", 0)),
                                 table.findall("{*}tableColumns/{*}tableColumn")))
+
+    def dropdowns(self):
+        for rule in self.root.iter("{*}dataValidation"):
+            if rule.get("type") != "list":
+                continue
+            # Extended Excel validations store sqref in a child instead of an attribute.
+            refs = rule.get("sqref") or rule.findtext("{*}sqref")
+            if not refs:
+                raise ExcelError(f"Missing dropdown range on {self.name}.")
+            for ref in refs.split():
+                yield _bounds(ref.replace("$", "")), rule
 
     def target(self, x, y, writing):
         address = f"{get_column_letter(x)}{y}"
@@ -140,6 +155,7 @@ class Package:
             raise ExcelError("Protected, signed or linked workbooks and advanced calculation parts are read-only.")
         targets = set()
         styles = {(s.name, addr): cell.get("s", "0") for s in self.sheets.values() for addr, cell in s.cells.items()}
+        dropdowns = {}
         for change in changes:
             sheet = self.sheets.get(change.sheet)
             if sheet is None:
@@ -155,6 +171,8 @@ class Package:
                 style = styles.get((sheet.name, change.copy_style_from.upper()))
                 if style is None:
                     raise ExcelError("Choose an existing single cell as the style source.")
+            if values is not None and sheet.name not in dropdowns:
+                dropdowns[sheet.name] = list(sheet.dropdowns())
             for r in range(y, bottom+1):
                 for c in range(x, right+1):
                     cell = sheet.target(c, r, values is not None)
@@ -165,7 +183,11 @@ class Package:
                     if style is not None:
                         cell.set("s", style)
                     if values is not None:
-                        _write(cell, values[r-y][c-x])
+                        value = values[r-y][c-x]
+                        for (left, top, end, stop), rule in dropdowns[sheet.name]:
+                            if left <= c <= end and top <= r <= stop:
+                                _check_dropdown(rule, value, f"{sheet.name}!{key[1]}")
+                        _write(cell, _typed_value(self, cell, value))
         return targets
 
     def save(self):
@@ -180,6 +202,35 @@ class Package:
                 out.writestr(part, data)
         output.seek(0)
         return output
+
+
+def _check_dropdown(rule, value, address):
+    source = rule.findtext(NS+"formula1") or ""
+    if rule.get("type") != "list" or not re.fullmatch(r'"[^"]+"', source):
+        raise ExcelError(f"Only literal dropdown lists are supported at {address}.")
+    if value is None and rule.get("allowBlank") in ("1", "true"):
+        return
+    if value not in source[1:-1].split(","):
+        raise ExcelError(f"Value outside dropdown list at {address}.")
+
+
+def _typed_value(package, cell, value):
+    if value is None or isinstance(value, FormulaCell):
+        return value
+    code = package.formats[int(cell.get("s", 0))]
+    if is_date_format(code):
+        try:
+            parsed = date.fromisoformat(value)
+            if parsed.isoformat() != value or parsed.year < (1904 if package.date1904 else 1900):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise ExcelError(f"Expected YYYY-MM-DD at {cell.get('r')}.") from None
+        return to_excel(parsed, MAC_EPOCH if package.date1904 else WINDOWS_EPOCH)
+    if code == "@" and not isinstance(value, str):
+        raise ExcelError(f"Expected text at {cell.get('r')}.")
+    if code and code.startswith(("#,##0", "0%", "0.")) and type(value) not in (int, float):
+        raise ExcelError(f"Expected a numeric value at {cell.get('r')}.")
+    return value
 
 
 def _write(cell, value):

@@ -141,6 +141,8 @@ The preview creates no upload. Show the comparison, including recalculated cells
 
 Choose the copy name with `output_name` when saving, for example `Offer_Revised.xlsx`. Adding or changing this field preserves the preview. The ID is bound to the account, source and edits. Restarting the process invalidates it. Request a fresh preview after a restart. The original remains intact.
 
+For both range edits and appended rows, use YYYY-MM-DD for date-formatted cells. Dates are stored as serial numbers using the workbook date system. Use strings for text-formatted identifiers and numbers for generated numeric formats. Literal dropdowns require an exact option or null when blanks are allowed. Edits to cells with range-backed or formula-backed dropdowns are rejected.
+
 The approval preview contains a change report. For an additional PDF-based check and PNG preview, set `quality_check` to true when applying the approved changes. This option leaves the approved layout intact.
 
 Each rectangular range needs a matching matrix. A null clears a value. A string stays literal. A formula object such as `{"formula":"B3*C3"}` uses A1 references. To apply a cell's format without modifying values, use `{"sheet":"Sales","range":"C3:C4","copy_style_from":"C3"}`. Templates can be filled at known addresses. Inserting rows in the middle, deleting columns and automatic placeholder discovery are outside this tool.
@@ -210,6 +212,8 @@ Use the following `generate_excel` body for a summary page followed by the edita
 }
 ```
 
+Line and column charts place category labels below the plot. Date categories with distinct months use short month and year labels.
+
 The optional dashboard is the first worksheet and counts toward the workbook limits. Its default name is Dashboard. Use up to four metrics and one or two native charts. Metrics use sum, average, count, min or max over all data rows, including filtered rows. Each chart uses the source rows in their original order, excluding totals. Pre-aggregate repeated categories if needed. Bar, column and line charts accept one to four numeric series and up to 1,000 rows. Pie charts accept one series and up to 12 rows. Inspect the chart titles and linked ranges with `inspect_xlsx`. The overview lists up to 12 charts per sheet and eight series per chart.
 
 Use `highlight` on a numeric column for `negative`, `data_bar` or `color_scale`. Use `choices` on a text input column for a dropdown, for example `{"type":"text","choices":["North","South"]}`. Keep the list to 50 distinct labels and at most 253 characters including separators. Omit commas, double quotes and semicolons inside labels.
@@ -232,4 +236,6 @@ Inspect the headings and then call `analyze_xlsx` with a `body` like this.
 
 The rectangle starts with unique text headings and excludes totals. Filters use exact equality and all conditions must match. Hidden rows are included. Excel dates and ISO dates can be grouped by month. Omit grouping for a single summary. Each group reports numeric count, sum, mean, minimum, maximum, missing values and non-numeric inputs. Zero counts as a number. Groups without numeric values return null aggregates. Missing formula results stop analysis. Stored values can be stale and are reported separately.
 
-This tool creates no upload. It uses the same package limits as workbook comparison, allows at most eight filters and 100 groups, and returns the sheet, range, version, rows scanned and rows matched.
+The tool rejects native totals and direct SUBTOTAL formulas spanning earlier rows in the selected data. For a final SUBTOTAL over earlier rows in the same column it suggests a smaller range. Check for other summary rows manually.
+
+Analysis streams one worksheet and keeps the selected rectangle of up to 100,000 cells. The scan allows up to 250,000 explicit cells, 100 tables and 20 seconds. The 4 MiB limit still applies to parsed metadata parts. Archive limits remain in effect. Use up to eight filters and 100 groups. The result includes the sheet, range, version, rows scanned and rows matched. This tool creates no upload.

@@ -144,7 +144,7 @@ def _chart_info(archive, drawing):
                 for s in series[:8]], truncated=len(series) > 8 or len(title) > 120)
 
 
-def _scan(archive, part, bounds, budget, deadline):
+def _scan(archive, part, bounds, budget, deadline, *, include_tables=False):
     first_x, first_y, last_x, last_y = 16385, 1048577, 0, 0
     tables, merges, selected, details = [], [], {}, []
     charts = []
@@ -166,7 +166,7 @@ def _scan(archive, part, bounds, budget, deadline):
             if tag == "c":
                 budget -= 1
                 if budget < 0:
-                    raise ExcelError("Workbook exceeds the inspection cell limit.")
+                    raise ExcelError("Worksheet scan exceeds 250000 explicit cells.")
                 address = node.get("r") or f"{get_column_letter(col+1)}{row}"
                 if ":" in address:
                     raise ExcelError("Invalid cell coordinate.")
@@ -193,7 +193,7 @@ def _scan(archive, part, bounds, budget, deadline):
                     merges.append(node.get("ref"))
                 else:
                     truncated = True
-            elif tag == "tablePart" and not bounds:
+            elif tag == "tablePart" and (include_tables or not bounds):
                 if len(tables) < MAX_OBJECTS:
                     table = _root(archive, links[_relationship_id(node)])
                     tables.append({"name": table.get("displayName"), "range": table.get("ref")})
@@ -212,12 +212,7 @@ def _scan(archive, part, bounds, budget, deadline):
                 merged_ranges=merges, truncated=truncated), selected, budget
 
 
-def _page(archive, selected, bounds, offset, deadline):
-    x, y, right, bottom = bounds
-    width = right - x + 1
-    count = width * (bottom - y + 1)
-    if not 0 <= offset < count:
-        raise ExcelError("Offset outside requested range.")
+def _selected_strings(archive, selected, deadline):
     needed = {int(c.findtext("{*}v")) for c in selected.values() if c.get("t") == "s"}
     strings = {}
     if needed:
@@ -226,6 +221,16 @@ def _page(archive, selected, bounds, offset, deadline):
                 strings[i] = _text(item)
                 if len(strings) == len(needed):
                     break
+    return strings
+
+
+def _page(archive, selected, bounds, offset, deadline):
+    x, y, right, bottom = bounds
+    width = right - x + 1
+    count = width * (bottom - y + 1)
+    if not 0 <= offset < count:
+        raise ExcelError("Offset outside requested range.")
+    strings = _selected_strings(archive, selected, deadline)
     formats = _formats(archive)
     cells, size = [], 0
     for index in range(offset, count):

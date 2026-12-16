@@ -4,7 +4,7 @@ from zipfile import ZipFile
 from lxml import etree
 from openpyxl.chart import BarChart, LineChart, PieChart, Reference
 from openpyxl.chart.series import DataPoint
-from openpyxl.chart.data_source import AxDataSource, StrRef
+from openpyxl.chart.data_source import AxDataSource, NumRef, StrRef
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter, quote_sheetname
@@ -86,11 +86,19 @@ def _chart(source, ws, config, palette):
     first, last = source.header_row + 1, source.header_row + len(source.rows)
     category = source.headers.index(config.category)+1
     labels = Reference(ws, min_col=category, min_row=first, max_row=last)
+    dates = source.columns.get(config.category, ExcelColumn()).type == "date" and config.type != "pie"
+    if config.type in ("column", "line"):
+        chart.x_axis.tickLblPos = "low"
+    if dates:
+        months = [str(row[category-1])[:7] for row in source.rows]
+        if len(set(months)) == len(months):
+            chart.x_axis.numFmt = "mmm yy"
     for i, name in enumerate(config.series):
         col = source.headers.index(name)+1
         chart.add_data(Reference(ws, min_col=col, min_row=source.header_row, max_row=last), titles_from_data=True)
         series = chart.series[-1]
-        series.cat = AxDataSource(strRef=StrRef(f=str(labels)))
+        series.cat = (AxDataSource(numRef=NumRef(f=str(labels))) if dates
+                      else AxDataSource(strRef=StrRef(f=str(labels))))
         if config.type == "line":
             series.graphicalProperties.line.solidFill = palette[i]
             series.graphicalProperties.line.width = 32000
