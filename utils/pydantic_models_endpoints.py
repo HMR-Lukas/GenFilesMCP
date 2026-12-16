@@ -163,11 +163,19 @@ class ExcelChange(BaseModel, extra="forbid"):
         return self
 
 
+class AppendExcelRows(BaseModel, extra="forbid"):
+    sheet: str = Field(min_length=1, max_length=31)
+    table_name: str = Field(min_length=1, max_length=255)
+    rows: list[list[Cell]] = Field(min_length=1, max_length=1000,
+                                  description="Full rows in table order. Use null for calculated columns.")
+
+
 class EditExcelRequest(BaseModel, extra="forbid"):
     file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
     file_name: FileName = Field(description="Original XLSX filename. Keep this unchanged when saving a copy.")
     expected_version: str = Field(pattern="^[a-f0-9]{64}$", description="Original source_version from inspect_xlsx, including when applying a preview.")
-    changes: list[ExcelChange] = Field(min_length=1, max_length=100)
+    changes: list[ExcelChange] = Field(default_factory=list, max_length=100)
+    append_rows: AppendExcelRows | None = None
     preview_only: bool = True
     preview_id: str | None = Field(None, pattern="^[a-f0-9]{64}$")
     output_name: FileName | None = Field(None, description="Optional copy name. May be chosen after preview.")
@@ -190,6 +198,8 @@ class EditExcelRequest(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def validate_request(self):
+        if bool(self.changes) == bool(self.append_rows):
+            raise ValueError("Provide either changes or append_rows.")
         if not self.file_name.lower().endswith(".xlsx"):
             raise ValueError("Provide the original .xlsx filename.")
         if not self.preview_only and not self.preview_id:

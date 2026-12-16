@@ -122,7 +122,7 @@ def _record(cell, strings, formats):
 
 def _scan(archive, part, bounds, budget, deadline):
     first_x, first_y, last_x, last_y = 16385, 1048577, 0, 0
-    tables, merges, selected = [], [], {}
+    tables, merges, selected, details = [], [], {}, []
     truncated = False
     links = _links(archive, part)
     row = col = 0
@@ -164,13 +164,19 @@ def _scan(archive, part, bounds, budget, deadline):
                 if len(tables) < MAX_OBJECTS:
                     table = _root(archive, links[_relationship_id(node)])
                     tables.append({"name": table.get("displayName"), "range": table.get("ref")})
+                    fields = table.findall("{*}tableColumns/{*}tableColumn")
+                    details.append({"name": table.get("displayName"),
+                                    "totals_rows": int(table.get("totalsRowCount", 0)),
+                                    "calculated_columns": [f.get("name") for f in fields
+                                                           if f.find("{*}calculatedColumnFormula") is not None]})
                 else:
                     truncated = True
             node.clear()
             while node.getprevious() is not None:
                 del node.getparent()[0]
     used = f"{get_column_letter(first_x)}{first_y}:{get_column_letter(last_x)}{last_y}" if last_x else None
-    return dict(used_range=used, tables=tables, merged_ranges=merges, truncated=truncated), selected, budget
+    return dict(used_range=used, tables=tables, table_details=details,
+                merged_ranges=merges, truncated=truncated), selected, budget
 
 
 def _page(archive, selected, bounds, offset, deadline):

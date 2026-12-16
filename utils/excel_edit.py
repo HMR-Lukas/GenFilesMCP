@@ -1,4 +1,4 @@
-"""Fixed-range edits on a copy. Only changed worksheet parts are serialized."""
+"""Edit a copy and verify changed worksheets and table definitions."""
 from hashlib import sha256
 from io import BytesIO
 from zipfile import ZipFile
@@ -54,9 +54,12 @@ class Worksheet:
                 self.max_column = max(self.max_column, x)
         self.merges = [_bounds(m.get("ref")) for m in self.root.findall("{*}mergeCells/{*}mergeCell")]
         self.tables = []
+        self.table_parts = {}
         links = _links(archive, path)
         for part in self.root.findall("{*}tableParts/{*}tablePart"):
-            table = _root(archive, links[_relationship_id(part)])
+            table_path = links[_relationship_id(part)]
+            table = _root(archive, table_path)
+            self.table_parts[table_path] = table
             self.tables.append((_bounds(table.get("ref")), int(table.get("totalsRowCount", 0)),
                                 table.findall("{*}tableColumns/{*}tableColumn")))
 
@@ -94,8 +97,13 @@ class Package:
         check_office(source, "xlsx")
         self.source = source
         self.sheets = {}
+        self.updated_tables = {}
         with ZipFile(source) as archive:
             book = _root(archive, "xl/workbook.xml")
+            props = book.find("{*}workbookPr")
+            self.date1904 = props is not None and props.get("date1904") in ("1", "true")
+            self.defined_names = [(n.get("name"), n.get("localSheetId"))
+                                  for n in book.findall("{*}definedNames/{*}definedName")]
             protection = book.find("{*}workbookProtection")
             self.locked = protection is not None and bool(protection.attrib)
             self.parts = {n: sha256(archive.read(n)).digest() for n in archive.namelist()}
@@ -160,11 +168,12 @@ class Package:
 
     def save(self):
         output = BytesIO()
-        changed = {s.path: s for s in self.sheets.values() if s.dirty}
+        changed = {s.path: s.root for s in self.sheets.values() if s.dirty}
+        changed.update(self.updated_tables)
         with ZipFile(self.source) as original, ZipFile(output, "w") as out:
             for part in original.infolist():
-                sheet = changed.get(part.filename)
-                data = etree.tostring(sheet.root, encoding="utf-8") if sheet else original.read(part)
+                root = changed.get(part.filename)
+                data = etree.tostring(root, encoding="utf-8") if root is not None else original.read(part)
                 out.writestr(part, data)
         output.seek(0)
         return output
@@ -285,7 +294,7 @@ def compare_packages(left, right, targets=None):
                 changed_parts=parts[:100], changed_parts_count=len(parts))
 
 
-def edit_copy(source, changes):
+def edit_copy(source, changes, append_rows=None):
     package = Package(source)
     for sheet in package.sheets.values():
         for cell in sheet.cells.values():
@@ -293,17 +302,28 @@ def edit_copy(source, changes):
             if formula is not None and formula.attrib:
                 raise ExcelError("Shared and array formulas are read-only.")
     targets = package.apply(changes)
+    expansion = None
+    if append_rows:
+        from utils.excel_table import expand_table
+        expansion = expand_table(package, append_rows, targets)
     recalculate(package)
     output = package.save()
     saved = Package(output)
     if next(_differences(package, saved), None) is not None:
         raise ExcelError("Saved cells differ from the planned changes.")
     changed = {s.path for s in package.sheets.values() if s.dirty}
+    for path, table in package.updated_tables.items():
+        actual = saved.sheets[append_rows.sheet].table_parts.get(path)
+        if actual is None or etree.tostring(actual) != etree.tostring(table):
+            raise ExcelError("Unexpected change to the expanded table.")
+        changed.add(path)
     for name, digest in package.parts.items():
         if name not in changed and saved.parts.get(name) != digest:
             raise ExcelError("Unexpected change to a workbook part.")
     del package
     report = compare_packages(Package(source), saved, targets)
+    if expansion:
+        report["table_expansion"] = expansion
     if not report["change_count"]:
         raise ExcelError("The changes have no effect.")
     return output, report

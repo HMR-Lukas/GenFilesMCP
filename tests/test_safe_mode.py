@@ -163,6 +163,28 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(diff.structured_content["result_version"], result["comparison"]["result_version"])
             self.upload.assert_called_once()
 
+    async def test_excel_append_preview_and_save(self):
+        src = await self.render("excel", sheets=[{"name": "Sales", "headers": ["Item", "Price"],
+                                                   "table_name": "Items", "rows": [["Tea", 5]]}])
+        with patch("tools.excel_tool.download_file", return_value=src):
+            args = {"file_id": "original", "file_name": "Sales.xlsx"}
+            info = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            body = {**args, "expected_version": info["source_version"],
+                    "append_rows": {"sheet": "Sales", "table_name": "Items", "rows": [["Coffee", 7]]}}
+            preview = (await self.client.call_tool("edit_xlsx", {"body": body})).structured_content
+            self.assertEqual(preview["comparison"]["table_expansion"]["range"], "A1:B3")
+            body.update(preview_only=False, preview_id=preview["preview_id"], output_name="Extended")
+            body["append_rows"]["rows"] = [["Coffee", 10]]
+            rejected = await self.client.call_tool("edit_xlsx", {"body": body})
+            self.assertIn("error", rejected.structured_content)
+            self.upload.assert_not_called()
+            body["append_rows"]["rows"] = [["Coffee", 7]]
+            result = await self.client.call_tool("edit_xlsx", {"body": body})
+            self.assertEqual(result.structured_content["file_path_download"], "ok")
+            self.upload.assert_called_once()
+            self.assertEqual(load_workbook(self.upload.call_args.kwargs["file_data"]).active["B3"].value, 7)
+            self.assertEqual(load_workbook(src).active.max_row, 2)
+
     async def test_native_excel_table(self):
         src = await self.render("excel", layout={"preset": "modern"}, sheets=[{
             "name": "Verkauf", "title": "Verkauf im Dezember", "table_name": "Verkaufsdaten",

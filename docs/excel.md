@@ -139,10 +139,34 @@ The preview creates no upload. Show the comparison, including recalculated cells
 
 Choose the copy name with `output_name` when saving, for example `Offer_Revised.xlsx`. Adding or changing this field preserves the preview. The ID is bound to the account, source and edits. Restarting the process invalidates it. Request a fresh preview after a restart. The original remains intact.
 
-Each rectangular range needs a matching matrix. A null clears a value. A string stays literal. A formula object such as `{"formula":"B3*C3"}` uses A1 references. To apply a cell's format without modifying values, use `{"sheet":"Sales","range":"C3:C4","copy_style_from":"C3"}`. Templates can be filled at known addresses. Row insertion, column deletion and automatic placeholder discovery are outside this tool.
+Each rectangular range needs a matching matrix. A null clears a value. A string stays literal. A formula object such as `{"formula":"B3*C3"}` uses A1 references. To apply a cell's format without modifying values, use `{"sheet":"Sales","range":"C3:C4","copy_style_from":"C3"}`. Templates can be filled at known addresses. Inserting rows in the middle, deleting columns and automatic placeholder discovery are outside this tool.
 
 The editor rewrites affected worksheet XML and checks the other package parts. For supported formulas it calculates a separate workbook built from validated numeric expressions and literal inputs. Existing formulas are preserved unless targeted. Protected sheets, merged continuations and native table headers, totals and calculated columns restrict writes. Unsupported formulas, shared or array formulas, calculation chains, signed files, pivots and external data links can make a workbook read-only.
 
 Use `compare_xlsx` with `before_id` and `after_id` to compare two saved files without uploading a copy. Reports include cell values, formulas, cached results, style IDs, number formats and changed package parts. Style IDs are local to each workbook. Check `truncated` before drawing conclusions. A report lists up to 100 cell differences within 128 KiB and 100 changed parts.
 
 Edit and comparison support up to 32 sheets, 100,000 cells summed over rectangular dimensions and 4 MiB per parsed XML part. Edit up to 100 non-overlapping ranges with at most 1,000 cells total inside existing rows and columns.
+
+## Append rows to a native table
+
+Use `inspect_xlsx` to find the native table name, its range and `table_details`. Check the headings and current data before editing. For the offer above, use this `edit_xlsx` body to add a line for juice.
+
+```json
+{
+  "file_id": "upload-id",
+  "file_name": "Offer.xlsx",
+  "expected_version": "<source_version>",
+  "preview_only": true,
+  "append_rows": {
+    "sheet": "Sales",
+    "table_name": "OfferItems",
+    "rows": [["Juice", 2, 3.5, 0, null]]
+  }
+}
+```
+
+Provide one value per column, including null for each calculated column. Dates use YYYY-MM-DD in date-formatted columns. Use either `changes` or `append_rows` in one request. The preview's `table_expansion` reports the old and new ranges and adjusted formulas. Check the preview and apply it using the same approval steps above. The example moves the total to row 6 and increases it to €38.70.
+
+The editor repeats styles from the last two data rows, translates relative calculated-column references, extends the filter and moves a native totals row. A1 ranges that span all data rows expand, including references on other sheets. Direct references to totals follow them. Partial data ranges stay fixed. Only supported numeric formulas can be recalculated.
+
+Append at most 1,000 new cells in a single native table at the bottom of its worksheet. The table must have at least one data row. Layouts with content below the table, charts, drawings, unsupported named ranges, active filters, sort settings, conditional formatting or validation may require manual editing.

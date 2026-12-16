@@ -59,7 +59,7 @@ def edit_uploaded_excel(body, request, url, enable_knowledge, knowledge_name):
                                      "server restarted. Request a fresh preview with the original file_id, "
                                      "file_name, expected_version and changes. Use its preview_id, not result_version."}}
     try:
-        output, report = edit_copy(source, body.changes)
+        output, report = edit_copy(source, body.changes, body.append_rows)
     except ExcelError as exc:
         return {"error": {"message": str(exc)}}
     except Exception:
