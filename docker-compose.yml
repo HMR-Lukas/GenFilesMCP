@@ -1,8 +1,7 @@
 services:
   genfiles-mcp:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/hmr-lukas/genfilesmcp:latest
+    pull_policy: always
     container_name: gen_files_mcp
     read_only: true
     cap_drop: [ALL]

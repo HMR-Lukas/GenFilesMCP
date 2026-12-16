@@ -60,9 +60,15 @@ docker compose -f docker-compose.yml -f compose.dev.yaml exec -T genfiles-mcp /a
 
 #### Deployment without source mounts
 
-Use `docker compose up -d --build` with the base file. Attach Open WebUI to the same Compose network or configure a shared network for the two services. Set `OWUI_URL` in the Compose service to the internal Open WebUI address if it differs from `http://open-webui:8080`.
+Run `docker compose up -d` to pull `ghcr.io/hmr-lukas/genfilesmcp:latest` and start or update the service. For a private package, sign in with `docker login ghcr.io` first using a GitHub username and a classic personal access token with `read:packages` access.
+
+Attach Open WebUI to the same Compose network or configure a shared network for the two services. Set `OWUI_URL` in the Compose service to the internal Open WebUI address if it differs from `http://open-webui:8080`.
 
 The [design library](design-library.md) stores personal assets in a named volume. Shared designs come from the read-only `designs` directory. Preserve the volume when updating the service.
+
+#### Publishing the Docker image
+
+Once the workflow is on the default branch, open **Actions → Publish Docker image → Run workflow** on GitHub. Select the branch to publish and confirm with **Run workflow**. Each successful manual run replaces `latest` with the image built from that branch. Publish once before the first deployment.
 
 ### Open WebUI API Configuration
 

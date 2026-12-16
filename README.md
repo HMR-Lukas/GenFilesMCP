@@ -4,11 +4,13 @@ Generate Word, Excel, PowerPoint and Markdown files from Open WebUI. This fork a
 
 ## Quick start
 
-Build from this checkout to use the features in this fork. The development configuration expects Open WebUI at `open-webui:8080` on the external Docker network `genfiles-dev`. See [network setup and installation](docs/installation.md#installation) for the initial setup.
+Run the [published Docker image](docs/installation.md#deployment-without-source-mounts) on a shared Docker network with Open WebUI.
 
 ```sh
-docker compose -f docker-compose.yml -f compose.dev.yaml up -d --build
+docker compose up -d
 ```
+
+For local development, follow the [network and build instructions](docs/installation.md#installation).
 
 Connect Open WebUI to `http://genfiles-mcp:8016/mcp` using Streamable HTTP and the active user's session. Follow the [Open WebUI configuration guide](docs/installation.md#open-webui-api-configuration) to enable the tools.
 

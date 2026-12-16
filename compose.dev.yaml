@@ -1,5 +1,8 @@
 services:
   genfiles-mcp:
+    image: genfiles-mcp:dev
+    pull_policy: never
+    build: .
     volumes:
       - ./server.py:/app/server.py:ro
       - ./src:/app/src:ro
