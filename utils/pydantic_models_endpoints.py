@@ -208,6 +208,7 @@ class AppendExcelRows(BaseModel, extra="forbid"):
 
 
 class EditExcelRequest(BaseModel, extra="forbid"):
+    quality_check: bool = Field(False, description="Check the approved copy during save and include a PNG preview. No automatic changes.")
     file_id: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
     file_name: FileName = Field(description="Original XLSX filename. Keep this unchanged when saving a copy.")
     expected_version: str = Field(pattern="^[a-f0-9]{64}$", description="Original source_version from inspect_xlsx, including when applying a preview.")

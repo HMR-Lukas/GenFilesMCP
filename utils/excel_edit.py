@@ -30,6 +30,7 @@ class Worksheet:
 
     def __init__(self, archive, entry, path):
         self.name = entry.get("name")
+        self.visibility = entry.get("state", "visible")
         self.path = path
         self.root = _root(archive, path)
         if self.root.tag != NS + "worksheet":

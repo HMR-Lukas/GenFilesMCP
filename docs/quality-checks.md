@@ -37,7 +37,7 @@ Call `inspect_document` with Open WebUI file IDs from `chat_context` or prior do
 }
 ```
 
-Omit `preview_page` for an overview of up to six pages. Set it to a one-based page number for a larger image of that page. Page selection changes only the preview. The tool returns the report directly. Use `preview.markdown` to display the image or `preview.url` to link it. The preview is stored as a separate Open WebUI upload with processing disabled. It contains document content and stays in the account until removed.
+Omit `preview_page` for an overview of up to six pages, or up to twelve for Excel. Set it to a one-based page number for a larger image of that page. The tool returns the report directly. Use `preview.markdown` to display the image or `preview.url` to link it. The preview is stored as a separate Open WebUI upload with processing disabled. It contains document content and stays in the account until removed.
 
 ## Reading the report
 
@@ -52,8 +52,27 @@ Omit `preview_page` for an overview of up to six pages. Set it to a one-based pa
 - The report compares normalized word and number counts. Missing tokens can arise from hyphenation, numeric formatting, hidden text or clipping. Identical counts cannot prove that every value is in the right place.
 - For top-level Word tables, a unique word or identifier in the first cell locates a row. The check looks for the other cells on the same page. For a single number in the last column it also checks whether the number appears to the right at a similar height. Repeated keys can be ambiguous. A repeated header check looks for its words on each page with identified rows.
 - The font comparison uses explicit Word body fonts and PowerPoint run fonts where available. A missing PDF font name can indicate substitution, including metric-compatible alternatives. Theme fonts, glyph coverage and Excel font inheritance are outside this check.
-- Spreadsheet checks compare ordinary cell text and simple numbers. Formulas, special formats and cell positions need manual verification. Presentations use slide text and slide count. Charts, OCR, object overlap, page order and pixel-level parity with Microsoft Office require visual review.
-- Warnings include text close to a physical page edge and nearly white preview pages. Blank-page detection covers the rendered preview pages only. The tool does not automatically correct or publish a revised version.
+- Presentations use slide text and slide count. Charts, OCR, object overlap, page order and pixel-level parity with Microsoft Office require visual review.
+- Warnings include text close to a physical page edge and nearly white rasterized pages.
+
+## Excel quality checks
+
+> Create an Excel sales report with a dashboard. Check the rendered result, show the preview and list any corrections and outstanding warnings by worksheet.
+
+Use `quality_check=true` when generating a workbook, exporting a PDF or saving an approved Excel edit. Use `inspect_document` for an existing upload. The check is optional. Its report includes the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `sheets` | Sheet names, visibility, mapped PDF pages, counts of formulas and stored results, compared and potentially missing cells, charts and warnings |
+| `rasterized_pages` | Pages rendered for blank-page detection, normally the first 60 or the specific page requested |
+| `preview_pages` | Pages shown in the PNG. The overview prioritizes the first page of each identified worksheet, up to 12. |
+| `layout_adjustment` | Whether the second render improved the result and which column widths changed, when a retry was attempted |
+
+PDF bookmarks identify sheet boundaries. Missing mappings are reported as unverified. Hidden sheets are excluded from PDF matching. The source checks include stored Excel errors, broken formula references and missing formula results. The PDF checks look for overflow markers such as `###` and compare normalized text, simple numeric formats, currencies, percentages, dates and stored formula results within each mapped sheet. A cell warning points to the expected source address. Repeated values, locale differences, print areas and wrapping can obscure the match. The check cannot establish exact cell positions or independently prove a formula is correct.
+
+For supported charts the report flags missing titles in the PDF, missing or empty data series, invalid anchor sizes and possible overlaps. Geometry is approximate. Up to 12 charts and eight series per chart are checked per worksheet. Confirm the final appearance visually. The source checks use the [workbook comparison limits](excel.md#edit-a-copy). Unsupported workbooks still receive PDF checks when possible.
+
+For **new workbooks only**, the generator may try a wider column when a value is missing from the PDF. This can exceed a requested width, up to 100. It skips merged cells and sheets with drawings. The candidate must preserve cell contents and formats, reduce missing text and warnings, and retain coverage. Otherwise the original XLSX, PDF and preview are used. Existing uploads and approved edits are never automatically resized.
 
 ## Operating limits
 

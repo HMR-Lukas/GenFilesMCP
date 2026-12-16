@@ -45,18 +45,22 @@ def _run(root, deadline, program, *args):
     return path.read_bytes()
 
 
-def _preview(run, directory, pages, single):
-    size = 1600 if single else 600
-    run("pdftoppm", "-png", "-scale-to", size, "-f", pages[0], "-l", pages[-1], "input.pdf", "page")
+def _preview(run, directory, pages, single, *, raster_end=None):
+    size = 1600 if single else 440 if len(pages) > 6 else 600
+    start, end = (1, raster_end) if raster_end else (pages[0], pages[-1])
+    run("pdftoppm", "-png", "-scale-to", size, "-f", start, "-l", end, "input.pdf", "page")
     paths = sorted(directory.glob("page-*.png"), key=lambda p: int(p.stem.split("-")[-1]))
-    if len(paths) != len(pages):
+    if len(paths) != end-start+1:
         raise ValueError("Incomplete page preview.")
-    files = []
-    for path in paths:
+    files, blank = [], []
+    for number, path in enumerate(paths, start):
         with Image.open(path) as image:
             if max(image.size) > size + 2:
                 raise ValueError("Preview exceeds size limit.")
-            files.append(image.convert("RGB"))
+            if image.convert("L").getextrema()[0] >= 250:
+                blank.append(number)
+            if number in pages:
+                files.append(image.convert("RGB"))
     output = BytesIO()
     if single:
         files[0].save(output, "PNG")
@@ -74,8 +78,21 @@ def _preview(run, directory, pages, single):
             canvas.paste(image, (x, y + 36))
         canvas.save(output, "PNG")
     output.seek(0)
-    blank = [n for n, image in zip(pages, files) if image.convert("L").getextrema()[0] >= 250]
     return output, blank
+
+
+def _sheet_outline(run, end):
+    try:
+        raw = run("pdftohtml", "-q", "-xml", "-i", "-stdout", "-l", end, "input.pdf")
+        root = etree.fromstring(raw, etree.XMLParser(resolve_entities=False, no_network=True))
+        items = [(node.text, int(node.get("page", 0))) for node in root.findall("outline/item")]
+        starts = [page for _, page in items]
+        if (not starts or starts != sorted(set(starts)) or starts[0] != 1 or starts[-1] > end
+                or len(set(title for title, _ in items)) != len(items)):
+            return {}
+        return {name: list(range(start, stop)) for (name, start), stop in zip(items, starts[1:]+[end+1])}
+    except (ValueError, RuntimeError, subprocess.SubprocessError, etree.XMLSyntaxError):
+        return {}
 
 
 def inspect_pdf(pdf, source=None, extension=None, preview_page=None):
@@ -120,11 +137,26 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None):
                 raise ValueError("PDF text extraction did not cover all requested pages.")
             font_lines = run("pdffonts", "-l", end, "input.pdf").decode(errors="replace").splitlines()[2:]
             fonts = sorted({line.split()[0].split("+")[-1] for line in font_lines if line.strip()})
-            report = compare_content(rendered, fonts, source, extension, complete=end == count)
+            excel = source is not None and extension == "xlsx"
+            if excel:
+                from utils.excel_quality import inspect_workbook
+                outline = _sheet_outline(run, end)
+                try:
+                    report = inspect_workbook(source, rendered, outline, complete=end == count)
+                except Exception:
+                    report = {"warnings": [], "unverified": ["workbook_inspection_unavailable"]}
+                if not preview_page:
+                    starts = [p[0] for p in outline.values()]
+                    pages = sorted(list(dict.fromkeys(starts + pages))[:max(6, min(len(starts), 12))])
+            else:
+                report = compare_content(rendered, fonts, source, extension, complete=end == count)
             report.update(page_count=count, pages_checked=end, preview_pages=pages, pdf_fonts=[name[:120] for name in fonts[:80]])
             if edges:
                 report["warnings"].append({"code": "text_near_page_edge", "pages": sorted(set(edges))})
-            preview, blank = _preview(run, root, pages, preview_page is not None)
+            raster_end = end if excel and preview_page is None else None
+            preview, blank = _preview(run, root, pages, preview_page is not None, raster_end=raster_end)
+            if excel:
+                report["rasterized_pages"] = list(range(1, end+1)) if raster_end else pages
             if blank:
                 report["warnings"].append({"code": "possibly_blank_page", "pages": blank})
             report["status"] = ("review" if report["warnings"] else

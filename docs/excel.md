@@ -88,6 +88,8 @@ LibreOffice calculates a temporary copy. The generator transfers only numeric re
 
 ## Choose a design
 
+For a rendered check set `quality_check` to true. See [Excel quality checks](quality-checks.md#excel-quality-checks) for coverage, warnings and the optional width correction during generation.
+
 Set `layout.preset` to one of the following options.
 
 | Preset | Appearance |
@@ -138,6 +140,8 @@ Read the relevant cells with `inspect_xlsx`. Use the original file ID, filename 
 The preview creates no upload. Show the comparison, including recalculated cells. After approval, repeat the same request with `preview_only` set to false and the returned `preview_id`. Keep the original `file_id`, `file_name`, `expected_version` and `changes`. The preview echoes `expected_version`. The comparison's `result_version` identifies the proposed copy.
 
 Choose the copy name with `output_name` when saving, for example `Offer_Revised.xlsx`. Adding or changing this field preserves the preview. The ID is bound to the account, source and edits. Restarting the process invalidates it. Request a fresh preview after a restart. The original remains intact.
+
+The approval preview contains a change report. For an additional PDF-based check and PNG preview, set `quality_check` to true when applying the approved changes. This option leaves the approved layout intact.
 
 Each rectangular range needs a matching matrix. A null clears a value. A string stays literal. A formula object such as `{"formula":"B3*C3"}` uses A1 references. To apply a cell's format without modifying values, use `{"sheet":"Sales","range":"C3:C4","copy_style_from":"C3"}`. Templates can be filled at known addresses. Inserting rows in the middle, deleting columns and automatic placeholder discovery are outside this tool.
 

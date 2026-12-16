@@ -54,7 +54,7 @@ def edit_uploaded_excel(body, request, url, enable_knowledge, knowledge_name):
     if version(source) != body.expected_version:
         return {"error": {"message": "Source changed. Inspect the workbook again."}}
     # Naming the uploaded copy after approval does not change the previewed cells.
-    plan = body.model_dump(exclude={"preview_id", "preview_only", "output_name"})
+    plan = body.model_dump(exclude={"preview_id", "preview_only", "output_name", "quality_check"})
     owner = current_owner.get() or token
     signature = json.dumps([owner, plan], sort_keys=True).encode()
     preview_id = hmac.digest(_PREVIEW_KEY, signature, "sha256").hex()
@@ -72,7 +72,8 @@ def edit_uploaded_excel(body, request, url, enable_knowledge, knowledge_name):
         return {"preview_only": True, "preview_id": preview_id, "expected_version": body.expected_version,
                 "comparison": report}
     name = body.output_name or body.file_name[:-5] + "_edited"
-    published = publish_office(output, "xlsx", name, request, url, enable_knowledge, knowledge_name)
+    published = publish_office(output, "xlsx", name, request, url, enable_knowledge, knowledge_name,
+                               quality_check=body.quality_check)
     result = json.loads(published) if isinstance(published, str) else published
     return {**result, "comparison": report, "preview_only": False}
 
@@ -258,4 +259,5 @@ def generate_excel(sheets, file_name, request, url, enable_knowledge, knowledge_
                    output_format="original", quality_check=False, layout=None, dashboard=None):
     design = load_excel_design(layout or ExcelLayout(), request, url)
     buffer = build_excel(sheets, design, dashboard)
-    return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name, output_format, quality_check)
+    return publish_office(buffer, "xlsx", file_name, request, url, enable_knowledge, knowledge_name,
+                          output_format, quality_check, optimize_excel=True)

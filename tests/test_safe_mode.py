@@ -108,6 +108,25 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Sales!C2", result.content[0].text)
         self.upload.assert_not_called()
 
+    async def test_excel_quality_only_when_saving_approved_copy(self):
+        src = await self.render("excel", sheets=[{"name": "Sales", "headers": ["Price"], "rows": [[10]]}])
+        args = {"file_id": "original", "file_name": "Sales.xlsx"}
+        with patch("tools.excel_tool.download_file", return_value=src), \
+                patch("utils.office_export.convert_to_pdf", return_value=BytesIO()) as render, \
+                patch("utils.office_export.inspect_pdf", return_value=({"status": "partial", "unverified": [],
+                        "warnings": [], "sheets": [{"name": "Sales"}]}, BytesIO())):
+            info = (await self.client.call_tool("inspect_xlsx", args)).structured_content
+            body = {**args, "expected_version": info["source_version"],
+                    "changes": [{"sheet": "Sales", "range": "A2", "values": [[11]]}]}
+            preview = (await self.client.call_tool("edit_xlsx", {"body": body})).structured_content
+            render.assert_not_called()
+            self.upload.assert_not_called()
+            body.update(preview_only=False, preview_id=preview["preview_id"], quality_check=True)
+            result = (await self.client.call_tool("edit_xlsx", {"body": body})).structured_content
+            render.assert_called_once()
+            self.assertEqual(result["quality"]["sheets"][0]["name"], "Sales")
+            self.assertEqual(result["comparison"]["changes"], preview["comparison"]["changes"])
+
     async def test_excel_output_name_can_be_chosen_after_preview(self):
         src = await self.render("excel", sheets=[{"name": "Sales", "headers": ["Price"], "rows": [[10], [20]]}])
         args = {"file_id": "original", "file_name": "Sales.xlsx"}

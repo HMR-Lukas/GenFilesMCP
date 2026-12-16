@@ -84,7 +84,7 @@ def _convert(source, extension, user_id, target="pdf"):
 
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
-                   output_format="original", quality_check=False, *, checked=None):
+                   output_format="original", quality_check=False, *, checked=None, optimize_excel=False):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -106,6 +106,21 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
             logger.warning("Quality check failed (%s)", type(exc).__name__)
             pdf_error = "PDF conversion failed." if pdf is None else None
             results["quality"] = {"status": "unavailable", "reason": pdf_error or "PDF inspection failed."}
+    if optimize_excel and extension == "xlsx" and quality_check and results["quality"].get("warnings"):
+        from utils.excel_quality import improved, wider_copy
+        try:
+            trial = wider_copy(source, results["quality"])
+            if trial:
+                candidate, changes = trial
+                candidate_pdf = convert_to_pdf(candidate, extension, owner)
+                report, image = inspect_pdf(candidate_pdf, candidate, extension)
+                accepted = improved(results["quality"], report)
+                if accepted:
+                    source, pdf, preview, results["quality"] = candidate, candidate_pdf, image, report
+                results["quality"]["layout_adjustment"] = {"applied": accepted, "columns": changes if accepted else []}
+        except Exception as exc:
+            logger.warning("Excel layout check failed (%s)", type(exc).__name__)
+            results["quality"]["unverified"].append("layout_adjustment_failed")
     for kind in formats[output_format]:
         try:
             data = source

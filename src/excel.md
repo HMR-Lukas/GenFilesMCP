@@ -10,4 +10,6 @@ For a dashboard or native charts add dashboard alongside sheets. Example {"sourc
 
 For numeric column rules use highlight=data_bar, color_scale or negative. For dropdowns set choices to a short list of allowed text labels. Use analyze_xlsx for read-only questions about an uploaded file.
 
+Set quality_check=true for requested layout checks or rendered previews. New workbooks may get one wider-column retry for missing PDF values, even beyond requested widths. Report quality.layout_adjustment if applied, sheet coverage, warnings with cell addresses and unverified checks. Preserve all file links and show preview.markdown. Never claim every cell or chart was visually verified.
+
 Use layout.preset classic (default), modern (teal stripes and filters), finance (compact navy and filters) or minimal (light header). For a saved design or custom font first call list_design_assets. Choose an exact excel_templates filename in layout.template_name and family names in layout.font_name and layout.heading_font. Explicit layout settings override template settings. Do not use a Word template. Use output_format original, pdf or both. For reading existing workbooks use inspect_xlsx.
