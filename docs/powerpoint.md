@@ -23,6 +23,18 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 4. **Bestandsdateien** – Folien und Objekte mit IDs auslesen, Text gezielt in einer Kopie ändern, unveränderte Folien und Master prüfen.
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
 
+## Bestehende Präsentationen
+
+`analyze_powerpoint` mit `file_id`, `start` (ab 1) und `count` (maximal 20) liefert Layout, Notizen und Objekte der obersten Ebene. Die Textabschnitte unter `runs` sind einzeln änderbar. Für `edit_powerpoint` die zurückgegebenen Nummern und den exakten Text in `body` übernehmen.
+
+```json
+{"file_id":"upload-id","file_name":"Bericht-Juni","edits":[
+  {"slide":2,"shape_id":3,"run":1,"expected":"Mai","replacement":"Juni"}
+]}
+```
+
+Bei abweichendem Text bricht der gesamte Auftrag ab. Änderungen werden als Kopie ausgegeben. Ein Ersatz ist einzeilig. Gruppierte Objekte, Tabellenzellen, Diagrammdaten und Notizen sind von der Textbearbeitung ausgenommen. Digitale Signaturen werden durch Änderungen ungültig.
+
 ## Editierbare Datenfolien
 
 Pro Folie eine Tabelle (bis zu acht Spalten und zehn Datenzeilen) oder ein Diagramm (`column`, `bar`, `line`). Jede der bis zu fünf Reihen muss für jede Kategorie einen Wert enthalten. Kurze Beschriftungen verwenden.

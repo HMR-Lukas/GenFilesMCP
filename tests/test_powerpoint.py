@@ -1,6 +1,7 @@
 import json
 import unittest
 from io import BytesIO
+from zipfile import ZipFile
 from unittest.mock import patch
 
 from PIL import Image
@@ -9,6 +10,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pydantic import ValidationError
 
 from tools import powerpoint_tool as tool
+from tools.powerpoint_edit import inspect_slides, edit_slides, TextEdit
 from utils.pydantic_models_endpoints import GeneratePowerPointRequest
 
 
@@ -68,6 +70,29 @@ class PowerPointTests(unittest.TestCase):
                         dict(chart=dict(chart, categories=["A"]))):
             with self.assertRaises(ValidationError):
                 self.render({"title": "T", **invalid})
+
+    def test_copy_and_conflict(self):
+        source = self.render({"title": "Plan"}, {"title": "Mai", "notes": "Intern"})
+        page, = inspect_slides(source, 2, 1)["slides"]
+        self.assertEqual(page["notes"], "Intern")
+        title = page["objects"][0]
+        change = TextEdit(slide=2, shape_id=title["shape_id"], run=1,
+                          expected=title["runs"][0]["text"], replacement="Juni")
+        output = edit_slides(source, [change])
+        self.assertEqual(Presentation(output).slides[1].shapes.title.text, "Juni")
+        with ZipFile(source) as before, ZipFile(output) as after:
+            self.assertEqual([n for n in before.namelist() if before.read(n) != after.read(n)],
+                             ["ppt/slides/slide2.xml"])
+        with self.assertRaises(ValueError):
+            edit_slides(output, [change])
+        reordered = Presentation(source)
+        ids = reordered.slides._sldIdLst
+        ids.insert(0, ids[1])
+        other = BytesIO()
+        reordered.save(other)
+        change.slide = 1
+        result = Presentation(edit_slides(other, [change]))
+        self.assertEqual([s.shapes.title.text for s in result.slides], ["Juni", "Plan"])
 
     def test_public_image(self):
         url = "https://example.org/a.jpg"
