@@ -1,2 +1,3 @@
 Create an editable PPTX. Supply slides with title and optional short bullets. For an image use image.id from chat_context or image.url for a direct public HTTPS image, never both. Optional image.caption, alt_text, width_cm and alignment. Images appear beside bullets or fill the content area. A title alone creates a title slide. Use output_format original, pdf or both. Do not send code.
 Use subtitle only on a title slide. Add notes for the speaker on any slide. Keep titles concise and use 3–5 short bullets per content slide.
+For native data slides use title with either table (headers and matching rows) or chart (kind column/bar/line, categories and series of name and numeric values). Keep images and bullets on separate slides from data.

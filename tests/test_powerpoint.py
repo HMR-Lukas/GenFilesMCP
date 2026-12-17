@@ -53,6 +53,22 @@ class PowerPointTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.render({"title": "A", "subtitle": "B", "bullets": ["C"]})
 
+    def test_native_data(self):
+        table = {"headers": ["Ort", "Wert"], "rows": [["Köln", 12]]}
+        chart = {"categories": ["A", "B"], "series": [{"name": "Wert", "values": [2, 4]}]}
+        deck = Presentation(self.render({"title": "T", "table": table},
+                                        *[{"title": k, "chart": dict(chart, kind=k)}
+                                          for k in ("bar", "column", "line")]))
+        self.assertEqual(deck.slides[0].shapes[-1].table.cell(1, 1).text, "12")
+        for i in range(1, 4):
+            native = deck.slides[i].shapes[-1].chart
+            self.assertEqual(native.series[0].values, (2, 4))
+            self.assertTrue(native.part.chart_workbook.xlsx_part.blob.startswith(b"PK"))
+        for invalid in (dict(table=table, chart=chart), dict(table=dict(table, rows=[[1]])),
+                        dict(chart=dict(chart, categories=["A"]))):
+            with self.assertRaises(ValidationError):
+                self.render({"title": "T", **invalid})
+
     def test_public_image(self):
         url = "https://example.org/a.jpg"
         with patch.object(tool, "download_web_image", return_value=image("JPEG")) as download:

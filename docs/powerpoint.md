@@ -23,6 +23,17 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 4. **Bestandsdateien** – Folien und Objekte mit IDs auslesen, Text gezielt in einer Kopie ändern, unveränderte Folien und Master prüfen.
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
 
+## Editierbare Datenfolien
+
+Pro Folie eine Tabelle (bis zu acht Spalten und zehn Datenzeilen) oder ein Diagramm (`column`, `bar`, `line`). Jede der bis zu fünf Reihen muss für jede Kategorie einen Wert enthalten. Kurze Beschriftungen verwenden.
+
+```json
+[
+  {"title":"Standorte","table":{"headers":["Ort","Anzahl"],"rows":[["Köln",12],["Bonn",8]]}},
+  {"title":"Anfragen","chart":{"kind":"column","categories":["Mai","Juni"],"series":[{"name":"Anfragen","values":[12,18]}]}}
+]
+```
+
 ## Bilder mit generate_powerpoint
 
 Eine Folie mit `title` und optionalem `subtitle` dient als dunkle Titelfolie. Inhaltsfolien haben einen hellen Hintergrund. `notes` speichert Referentennotizen auf jeder Folie. Sie sind in der PPTX für Empfänger lesbar.

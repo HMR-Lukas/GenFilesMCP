@@ -3,6 +3,8 @@ from json import dumps
 
 from PIL import Image, ImageOps
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -55,6 +57,37 @@ def _style_slide(slide, spec, cover):
         slide.notes_slide.notes_text_frame.text = spec.notes
 
 
+def _add_table(slide, spec):
+    rows = [spec.headers, *spec.rows]
+    table = slide.shapes.add_table(len(rows), len(spec.headers), Inches(0.7), Inches(1.7),
+                                   Inches(11.93), Inches(min(5.2, 0.72 * len(rows)))).table
+    for i, row in enumerate(rows):
+        for j, value in enumerate(row):
+            cell = table.cell(i, j)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = INK if not i else WHITE if i % 2 else RGBColor.from_string("E6F3F4")
+            cell.text = str(value) if isinstance(value, str) else format(value, ".15g")
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            for p in cell.text_frame.paragraphs:
+                p.font.size = Pt(16)
+                p.font.bold = not i
+                p.font.color.rgb = WHITE if not i else INK
+
+
+def _add_chart(slide, spec):
+    kinds = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+             "line": XL_CHART_TYPE.LINE_MARKERS}
+    data = CategoryChartData()
+    data.categories = spec.categories
+    for series in spec.series:
+        data.add_series(series.name, series.values)
+    chart = slide.shapes.add_chart(kinds[spec.kind], Inches(0.7), Inches(1.7),
+                                   Inches(11.93), Inches(5.2), data).chart
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+    chart.legend.include_in_layout = False
+
+
 def _load_image(spec, request, url):
     stream = (download_web_image(spec.url) if spec.url else
               download_file(url, _get_bearer_token(request), spec.id))
@@ -101,9 +134,13 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
     cache = {}
     total = 0
     for number, spec in enumerate(slides, 1):
-        layout = 1 if spec.bullets else 5 if spec.image else 0
+        layout = 1 if spec.bullets else 5 if spec.image or spec.table or spec.chart else 0
         slide = deck.slides.add_slide(deck.slide_layouts[layout])
         _style_slide(slide, spec, layout == 0)
+        if spec.table:
+            _add_table(slide, spec.table)
+        if spec.chart:
+            _add_chart(slide, spec.chart)
         if spec.image:
             key = (spec.image.id, spec.image.url)
             try:
