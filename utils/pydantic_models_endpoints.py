@@ -7,6 +7,7 @@ from openpyxl.utils import get_column_letter
 import re
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
+from utils.powerpoint_models import Slide
 from utils.pydantic_models_arguments import (
     Cover,
     ELEMENT_FIELDS,
@@ -32,11 +33,6 @@ FileName = Annotated[str, Field(min_length=1, max_length=150, pattern=r"^[^/\\\x
 CellText = Annotated[str, Field(max_length=32767)]
 Cell = CellText | bool | int | FiniteFloat | FormulaCell | None
 INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
-
-
-class Slide(BaseModel, extra="forbid"):
-    title: str = Field(min_length=1, max_length=200)
-    bullets: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
 
 
 class GeneratePowerPointRequest(OfficeOutput, extra="forbid"):

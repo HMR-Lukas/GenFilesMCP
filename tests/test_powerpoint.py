@@ -1,0 +1,60 @@
+import json
+import unittest
+from io import BytesIO
+from unittest.mock import patch
+
+from PIL import Image
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pydantic import ValidationError
+
+from tools import powerpoint_tool as tool
+from utils.pydantic_models_endpoints import GeneratePowerPointRequest
+
+
+def image(fmt="PNG"):
+    data = BytesIO()
+    Image.new("RGB", (240, 480), "navy").save(data, fmt)
+    data.seek(0)
+    return data
+
+
+class PowerPointTests(unittest.TestCase):
+    def setUp(self):
+        self.publish = self.enterContext(patch.object(tool, "publish_office", side_effect=lambda data, *args: data))
+
+    def render(self, *slides):
+        body = GeneratePowerPointRequest(file_name="Test", slides=slides)
+        return tool.generate_powerpoint(body.slides, "Test", {"headers": "Bearer test"}, "local", False, "")
+
+    def test_upload_and_reuse(self):
+        spec = {"id": "abc", "caption": "Bild", "alt_text": "Portrait"}
+        with patch.object(tool, "download_file", return_value=image("WEBP")) as download:
+            deck = Presentation(self.render({"title": "A", "image": spec},
+                                            {"title": "B", "image": spec, "bullets": ["Text"]}))
+        download.assert_called_once_with("local", "Bearer test", "abc")
+        for slide in deck.slides:
+            pic, = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
+            self.assertEqual(pic.image.ext, "png")
+            self.assertAlmostEqual(pic.width / pic.height, 0.5)
+            self.assertEqual(pic._element.nvPicPr.cNvPr.get("descr"), "Portrait")
+            self.assertEqual(slide.shapes[-1].text, "Bild")
+            self.assertLessEqual(pic.left + pic.width, deck.slide_width)
+        text = slide.placeholders[1]
+        self.assertLessEqual(text.left + text.width, pic.left)
+
+    def test_public_image(self):
+        url = "https://example.org/a.jpg"
+        with patch.object(tool, "download_web_image", return_value=image("JPEG")) as download:
+            slide = Presentation(self.render({"title": "A", "image": {"url": url}})).slides[0]
+        download.assert_called_once_with(url)
+        self.assertEqual(slide.shapes[-1].image.ext, "jpg")
+
+    def test_invalid_images(self):
+        for source in ({}, {"id": "../a"}, {"url": "http://example.org"}, {"id": "a", "url": "https://x"}):
+            with self.assertRaises(ValidationError):
+                self.render({"title": "A", "image": source})
+        with patch.object(tool, "download_file", return_value=BytesIO(b"bad")):
+            result = self.render({"title": "A"}, {"title": "B", "image": {"id": "abc"}})
+            self.assertIn("Slide 2", json.loads(result)["error"])
+        self.publish.assert_not_called()

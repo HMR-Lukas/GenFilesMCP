@@ -22,3 +22,19 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 3. **Daten** – Native Tabellen und Diagramme erzeugen und nach erneutem Öffnen auf Werte und Bearbeitbarkeit prüfen.
 4. **Bestandsdateien** – Folien und Objekte mit IDs auslesen, Text gezielt in einer Kopie ändern, unveränderte Folien und Master prüfen.
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
+
+## Bilder mit generate_powerpoint
+
+Beispiel für `body`. Die ID durch die tatsächliche Upload-ID aus dem Chat ersetzen.
+
+```json
+{
+  "file_name": "Projekt",
+  "slides": [
+    {"title": "Baufortschritt", "bullets": ["Rohbau abgeschlossen"],
+     "image": {"id": "upload-id", "caption": "Nordseite", "alt_text": "Rohbau von Norden"}}
+  ]
+}
+```
+
+Alternativ ist `image.url` für direkte öffentliche HTTPS-Bildlinks möglich. Pro Folie ist ein Bild vorgesehen. Es bleibt vollständig sichtbar. Ohne Stichpunkte steht die gesamte Inhaltsfläche zur Verfügung. Mit `width_cm` lässt sich die Breite begrenzen, mit `alignment` die Ausrichtung wählen (`left`, `center`, `right`). Die Präsentation darf bis zu 32 MiB Bilddaten enthalten. Wiederholte Quellen werden pro Auftrag einmal geladen.
