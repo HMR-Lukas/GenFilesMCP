@@ -24,6 +24,7 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
 6. **Design und Vorlagen** – PPTX und POTX aus dem Chat, der Bibliothek oder von öffentlichen HTTPS-Adressen verwenden. Folienmaster, Seitenformat und Layouts beibehalten.
 7. **Folientypen und Vorlagenprüfung** – Neue Folien aus bearbeitbaren Formen aufbauen und die gespeicherte Präsentation mit der Vorlage vergleichen.
+8. **Bildgestaltung** – Galerien, Bildplatzhalter, Zuschnitt und Folienhintergründe mit Prüfung der Bildproportionen.
 
 ## Phase 7 – Strukturierte Folien
 
@@ -131,4 +132,30 @@ Beispiel für `body`. Den Wert von `attached_images[].img_id` aus `chat_context`
 }
 ```
 
-Alternativ ist `image.url` für direkte öffentliche HTTPS-Bildlinks möglich. Pro Folie ist ein Bild vorgesehen. Es bleibt vollständig sichtbar. Ohne Stichpunkte steht die gesamte Inhaltsfläche zur Verfügung. Mit `width_cm` lässt sich die Breite begrenzen, mit `alignment` die Ausrichtung wählen (`left`, `center`, `right`). Die Präsentation darf bis zu 32 MiB Bilddaten enthalten. Wiederholte Quellen werden pro Auftrag einmal geladen.
+Alternativ ist `image.url` für direkte öffentliche HTTPS-Bildlinks möglich. Ohne Stichpunkte steht die gesamte Inhaltsfläche zur Verfügung. Mit `width_cm` lässt sich die Breite begrenzen, mit `alignment` die Ausrichtung wählen (`left`, `center`, `right`). Das Budget von 32 MiB umfasst die geladenen Bilder und vorbereiteten Hintergründe. Wiederholte Quellen werden pro Auftrag einmal geladen.
+
+## Phase 8 – Galerien und Hintergrundbilder
+
+Für ein Einzelbild mit optionalen Stichpunkten dient `image`. Für zwei bis sechs Fotos auf einer eigenen Folie dient `images`. Jedes Foto braucht genau eine Quelle. Bildunterschrift und Alternativtext gehören zum jeweiligen Bildobjekt.
+
+```json
+{
+  "title": "Baufortschritt",
+  "images": [
+    {"id": "foto-1", "fit": "cover", "alignment": "left", "caption": "April"},
+    {"id": "foto-2", "fit": "contain", "caption": "Mai"}
+  ],
+  "gallery_columns": 2
+}
+```
+
+- `contain` zeigt standardmäßig das vollständige Foto. `cover` füllt den Rahmen proportional. Dabei wird oben und unten mittig zugeschnitten. Bei horizontalem Zuschnitt bestimmt `alignment`, welcher Teil sichtbar bleibt. Der Zuschnitt lässt sich in PowerPoint ändern.
+- `gallery_columns` wählt eine bis drei Spalten mit maximal drei Zeilen. Ohne Angabe verwendet das Raster für zwei und vier Bilder zwei Spalten, sonst drei. Passende Bildplatzhalter oder Inhaltsfelder der Vorlage haben Vorrang. Die Bilder folgen der Platzhalterreihenfolge. Kurze Bildunterschriften verwenden.
+- `background_image` erzeugt einen echten Folienhintergrund. Beispiel für eine Titelfolie mit heller Schrift ist `{"title":"Bergwelten","background_image":{"id":"foto-1","tone":"dark"}}`. Mit `light` wird der Hintergrund aufgehellt, mit `original` bleibt die Helligkeit erhalten. Bei `auto` bleibt sie mit Vorlage ebenfalls erhalten. Im Standarddesign werden Titelhintergründe abgedunkelt und Inhaltshintergründe aufgehellt. Der Hintergrund wird für gleichmäßigen PDF-Export vorab auf das Folienformat zugeschnitten und als JPEG eingebettet. Für einen anderen Ausschnitt die Folie mit der Originalquelle neu erzeugen.
+- `quality_check` meldet mögliche Verzerrungen unter `picture_aspect_ratio` und `background_aspect_ratio`. Der Vorlagenabgleich meldet abweichende Bildrahmen unter `template_picture_bounds`. Die Vorschau auf abgeschnittene Motive und ausreichenden Kontrast prüfen.
+
+Die [Beispielanfrage Bergwelten](../src/powerpoint_examples/phase8.json) verwendet sechs öffentliche Bildlinks. Sie benötigt Internetzugriff.
+
+### Open-WebUI-Test mit eigenen Fotos
+
+> Nutze meine angehängte PowerPoint-Vorlage und vier hochgeladene Fotos. Prüfe zuerst die Vorlagenlayouts. Erstelle eine Titelfolie mit einem vollflächigen Foto, eine Galerie mit zwei Bildern, eine Vierergalerie und eine Folie mit einem vollständigen Einzelbild und drei Stichpunkten. Nutze passende Bildplatzhalter und kurze Bildunterschriften. Prüfe Zuschnitt und Lesbarkeit, melde offene Warnungen und liefere PPTX, PDF und Vorschau.

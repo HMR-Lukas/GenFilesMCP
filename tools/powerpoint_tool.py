@@ -8,12 +8,13 @@ from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Cm, Inches, Pt
+from pptx.util import Inches, Pt
 
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.design_library import load_powerpoint_template
 from utils.powerpoint_models import PowerPointLayout
+from utils.powerpoint_images import add_background, add_picture, background_stream, gallery_cells
 from utils.powerpoint_template import choose_layout, template_slide
 from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
 from utils.powerpoint_sections import add_section_content
@@ -115,30 +116,6 @@ def _load_image(spec, request, url):
         return stream, source.size
 
 
-def _add_image(slide, spec, data, bounds):
-    stream, (width, height) = data
-    left, top, available, space = bounds
-    if spec.caption:
-        space -= Inches(0.65)
-    if min(available, space) <= 0:
-        raise ValueError("Choose a larger content placeholder.")
-    limit = min(available, Cm(spec.width_cm)) if spec.width_cm else available
-    scale = min(limit / width, space / height)
-    w, h = max(1, round(width * scale)), max(1, round(height * scale))
-    offset = {"left": 0, "center": 0.5, "right": 1}[spec.alignment]
-    picture = slide.shapes.add_picture(stream, left + round((available - w) * offset),
-                                       top + (space - h) // 2, w, h)
-    if spec.alt_text:
-        picture._element.nvPicPr.cNvPr.set("descr", spec.alt_text)
-    if spec.caption:
-        box = slide.shapes.add_textbox(left, top + space, available, Inches(0.65))
-        box.text_frame.word_wrap = True
-        box.text = spec.caption
-        for paragraph in box.text_frame.paragraphs:
-            paragraph.alignment = PP_ALIGN.CENTER
-            paragraph.font.size = Pt(13)
-
-
 def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
                         output_format="original", quality_check=False, layout=None):
     style = layout or PowerPointLayout()
@@ -150,17 +127,31 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
         deck = Presentation()
         deck.slide_width = Inches(13.333)
     cache = {}
+    backgrounds = {}
     total = 0
+
+    def load(image):
+        nonlocal total
+        key = image.id, image.url
+        if key not in cache:
+            data = _load_image(image, request, url)
+            total += len(data[0].getbuffer())
+            if total > MAX_DOWNLOAD:
+                raise ValueError("Embedded images exceed 32 MiB.")
+            cache[key] = data
+        return cache[key]
+
     dimensions = deck.slide_width, deck.slide_height
     expected = []
     for number, spec in enumerate(slides, 1):
-        cover = not (spec.bullets or spec.image or spec.table or spec.chart or spec.items)
+        cover = not (spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
+        slots = []
         if style.uses_template:
             chosen = choose_layout(deck, spec, cover)
             fallbacks = []
             if quality_check:
                 expected.append(TemplateExpectation(template_signature(chosen), spec.layout_name, fallbacks))
-            slide, regions = template_slide(deck, spec, cover, style, chosen, fallbacks)
+            slide, regions, slots = template_slide(deck, spec, cover, style, chosen, fallbacks)
             bounds = regions[0]
             if style.background_color:
                 slide.background.fill.solid()
@@ -187,21 +178,36 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
             _add_chart(slide, spec.chart, bounds)
         w, h = deck.slide_width, deck.slide_height
         logo_bounds = (w * 84 // 100, h * 93 // 100, w * 13 // 100, h // 18)
-        for image, area in ((spec.image, bounds), (style.logo, logo_bounds)):
-            if not image:
-                continue
-            key = (image.id, image.url)
-            try:
-                if key not in cache:
-                    data = _load_image(image, request, url)
-                    total += len(data[0].getbuffer())
+        images = [spec.image] if spec.image else spec.images
+        if spec.images and len(regions) == 1:
+            regions = list(gallery_cells(bounds, len(images), spec.gallery_columns))
+        role = "background"
+        try:
+            if spec.background_image:
+                bg = spec.background_image
+                tone = bg.tone
+                if tone == "auto":
+                    tone = "original" if style.uses_template else "dark" if cover else "light"
+                key = (bg.id, bg.url, bg.alignment, tone)
+                if key not in backgrounds:
+                    prepared = background_stream(load(bg), dimensions, bg.alignment, tone)
+                    total += len(prepared.getbuffer())
                     if total > MAX_DOWNLOAD:
-                        raise ValueError("Embedded images exceed 32 MiB.")
-                    cache[key] = data
-                _add_image(slide, image, cache[key], area)
-            except (ValueError, OSError, SyntaxError) as error:
-                reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
-                return dumps({"error": f"Slide {number} image: {reason}"})
+                        raise ValueError("Images and prepared backgrounds exceed 32 MiB.")
+                    backgrounds[key] = prepared
+                add_background(slide, backgrounds[key])
+            for i, image in enumerate(images):
+                role = f"picture {i + 1}"
+                slot = slots[i] if slots else None
+                picture = add_picture(slide, image, load(image), regions[i], slot, bool(spec.images))
+                if expected:
+                    expected[-1].pictures[picture.shape_id] = (regions[i], picture.is_placeholder)
+            if style.logo:
+                role = "logo"
+                add_picture(slide, style.logo, load(style.logo), logo_bounds)
+        except (ValueError, OSError, SyntaxError) as error:
+            reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
+            return dumps({"error": f"Slide {number} image ({role}): {reason}"})
     buffer = BytesIO()
     deck.save(buffer)
     buffer.seek(0)

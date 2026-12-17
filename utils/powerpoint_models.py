@@ -6,8 +6,19 @@ from utils.pydantic_models_arguments import Image
 
 
 class SlideImage(Image, extra="forbid"):
+    fit: Literal["contain", "cover"] = "contain"
     caption: str = Field("", max_length=120)
     alt_text: str = Field("", max_length=500)
+
+
+class BackgroundImage(Image, extra="forbid"):
+    tone: Literal["auto", "dark", "light", "original"] = "auto"
+
+    @model_validator(mode="after")
+    def full_slide(self):
+        if self.width_cm or self.caption:
+            raise ValueError("A full-slide background cannot have a width or caption.")
+        return self
 
 
 Label = Annotated[str, Field(min_length=1, max_length=60)]
@@ -81,6 +92,9 @@ class Slide(BaseModel, extra="forbid"):
     title: str = Field(min_length=1, max_length=200)
     bullets: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
     image: SlideImage | None = None
+    images: list[SlideImage] = Field(default_factory=list, max_length=6)
+    gallery_columns: int | None = Field(None, ge=1, le=3)
+    background_image: BackgroundImage | None = None
     subtitle: str = Field("", max_length=180)
     notes: str = Field("", max_length=5000)
     table: SlideTable | None = None
@@ -88,6 +102,11 @@ class Slide(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def check_layout(self):
+        if self.images and (len(self.images) < 2 or self.image or self.bullets or self.kind != "auto"):
+            raise ValueError("Use images for 2–6 pictures on a separate gallery slide.")
+        if self.gallery_columns and (self.gallery_columns > len(self.images) or
+                                     len(self.images) > self.gallery_columns * 3):
+            raise ValueError("Use gallery_columns with images and at most three rows.")
         if self.kind == "auto" and self.items:
             raise ValueError("Select a slide kind for items.")
         if self.kind != "auto":
@@ -99,6 +118,6 @@ class Slide(BaseModel, extra="forbid"):
                 raise ValueError(f"{self.kind} requires {low} to {high} items.")
             if any(bool(item.value.strip()) != (self.kind == "kpi") for item in self.items):
                 raise ValueError("Provide value for every KPI and omit it for other slide kinds.")
-        if sum(bool(x) for x in (self.subtitle, self.image or self.bullets, self.table, self.chart)) > 1:
-            raise ValueError("Choose subtitle, bullets with optional image, table or chart.")
+        if sum(bool(x) for x in (self.subtitle, self.image or self.bullets, self.images, self.table, self.chart)) > 1:
+            raise ValueError("Choose subtitle, bullets with optional image, gallery, table or chart.")
         return self

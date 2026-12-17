@@ -93,6 +93,12 @@ def choose_layout(deck, spec, cover):
             return (title and PH.BODY in types and count == 1, title, PH.SUBTITLE in types)
         if spec.kind == "comparison":
             return (title, count == 2, count == 1, -count)
+        if spec.image or spec.images:
+            pictures = types.count(PH.PICTURE)
+            needed = len(spec.images) or 1
+            suitable = pictures == needed and (not spec.bullets or count > 0)
+            paired = count == 2 and (spec.bullets or needed == 2) and types.count(PH.OBJECT) == 2
+            return (title, suitable, pictures == 0, bool(paired), count == 1, PH.OBJECT in types, -count)
         if cover:
             return (PH.SUBTITLE in types, PH.CENTER_TITLE in types, title, -count)
         return (title, count == 1, PH.OBJECT in types, PH.SUBTITLE not in types, -count)
@@ -140,10 +146,16 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
         media = find({PH.CHART})
     if spec.image and spec.bullets and media is None and len(bodies) > 1:
         media = bodies[1]
+
     def usable(shape):
         return (shape is not None and shape.left is not None and shape.top is not None
                 and shape.width and shape.height and shape.width > 0 and shape.height > 0)
 
+    pictures = [p for p in slide.placeholders if p.placeholder_format.type == PH.PICTURE and usable(p)]
+    if spec.images and len(pictures) == len(spec.images):
+        media = pictures[0]
+    if spec.image and not usable(media):
+        media = None
     bounds = (width // 20, height // 4, width * 9 // 10, height * 2 // 3)
     if usable(body):
         bounds = body.left, body.top, body.width, body.height
@@ -163,10 +175,21 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
     if usable(media):
         bounds = media.left, media.top, media.width, media.height
     regions = [bounds]
+    slots = []
+    if spec.image and media is not None and media.placeholder_format.type == PH.PICTURE:
+        slots = [media]
+    if spec.images:
+        if len(pictures) == len(spec.images):
+            slots = pictures
+            regions = [(p.left, p.top, p.width, p.height) for p in slots]
+        elif pictures:
+            fallbacks.append("gallery")
+        elif len(bodies) == len(spec.images) and all(usable(p) for p in bodies):
+            regions = [(p.left, p.top, p.width, p.height) for p in bodies]
     if spec.kind == "comparison" and len(bodies) >= 2 and all(usable(p) for p in bodies[:2]):
         regions = [(p.left, p.top, p.width, p.height) for p in bodies[:2]]
     # Unused placeholders otherwise show editing prompts over charts and images.
     for placeholder in list(slide.placeholders):
-        if not placeholder.text:
+        if not placeholder.text and not any(p.shape_id == placeholder.shape_id for p in slots):
             slide.shapes._spTree.remove(placeholder._element)
-    return slide, regions
+    return slide, regions, slots
