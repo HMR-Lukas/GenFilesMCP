@@ -23,6 +23,10 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 4. **Bestandsdateien** – Folien und Objekte mit IDs auslesen, Text gezielt in einer Kopie ändern, unveränderte Folien und Master prüfen.
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
 
+## Qualitätsprüfung
+
+Mit `quality_check: true` wird die [PDF-Prüfung](quality-checks.md) aktiviert. Bei vollständigem Vergleich melden `shape_outside_slide`, `possible_shape_overlap` und `possible_text_overflow` betroffene Folien und Objekt-IDs. Die Prüfung verwendet Begrenzungsrahmen und schätzt die Texthöhe aus Schriftgröße und Zeichenanzahl. Absichtliche Überlagerungen können Hinweise auslösen. Gruppen, gedrehte Elemente, einzelne Tabellenzellen und die tatsächlichen Schriftmetriken sind nicht abgedeckt. Die Vorschau vor der Weitergabe kontrollieren.
+
 ## Bestehende Präsentationen
 
 `analyze_powerpoint` mit `file_id`, `start` (ab 1) und `count` (maximal 20) liefert Layout, Notizen und Objekte der obersten Ebene. Die Textabschnitte unter `runs` sind einzeln änderbar. Für `edit_powerpoint` die zurückgegebenen Nummern und den exakten Text in `body` übernehmen.
@@ -50,7 +54,7 @@ Pro Folie eine Tabelle (bis zu acht Spalten und zehn Datenzeilen) oder ein Diagr
 
 Eine Folie mit `title` und optionalem `subtitle` dient als dunkle Titelfolie. Inhaltsfolien haben einen hellen Hintergrund. `notes` speichert Referentennotizen auf jeder Folie. Sie sind in der PPTX für Empfänger lesbar.
 
-Beispiel für `body`. Die ID durch die tatsächliche Upload-ID aus dem Chat ersetzen.
+Beispiel für `body`. Den Wert von `attached_images[].img_id` aus `chat_context` als `image.id` einsetzen.
 
 ```json
 {

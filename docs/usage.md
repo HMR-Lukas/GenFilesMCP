@@ -82,6 +82,8 @@ See [Excel designs and inspection](excel.md) for presets, saved templates and cu
 
 ### PowerPoint
 
+See the [PowerPoint guide](powerpoint.md) for uploaded images, editable charts, tables, speaker notes and targeted edits.
+
 > Create a title slide and three slides with short bullet points on coffee roasting. Return the editable presentation.
 
 ## PDF export

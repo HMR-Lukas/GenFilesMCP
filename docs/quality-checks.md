@@ -6,7 +6,9 @@ Ask Open WebUI to check a file and show its page preview. The check is optional.
 
 ## During generation or export
 
-Set `quality_check` to `true` inside `body` for `generate_word_structured`, `generate_excel`, `generate_powerpoint` or `edit_docx`. For `export_pdf`, pass it alongside `file_id` and `file_name`. The default is off.
+Set `quality_check` to `true` inside `body` for `generate_word_structured`, `generate_excel`, `generate_powerpoint`, `edit_powerpoint` or `edit_docx`. For `export_pdf`, pass it alongside `file_id` and `file_name`. The default is off.
+
+For PPTX files, see the [slide geometry checks and limitations](powerpoint.md#qualitätsprüfung).
 
 ```json
 {

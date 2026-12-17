@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from tools import powerpoint_tool as tool
 from tools.powerpoint_edit import inspect_slides, edit_slides, TextEdit
 from utils.pydantic_models_endpoints import GeneratePowerPointRequest
+from utils.quality_comparison import compare_content
 
 
 def image(fmt="PNG"):
@@ -94,6 +95,21 @@ class PowerPointTests(unittest.TestCase):
         result = Presentation(edit_slides(other, [change]))
         self.assertEqual([s.shapes.title.text for s in result.slides], ["Juni", "Plan"])
 
+    def test_geometry(self):
+        source = self.render({"title": "Plan", "bullets": ["Text"]})
+        report = compare_content([[("Plan", 0, 0), ("Text", 0, 0)]], ["Calibri"], source, "pptx")
+        self.assertEqual(report["warnings"], [])
+        deck = Presentation(source)
+        shape = deck.slides[0].placeholders[1]
+        shape.top = 0
+        shape.left = -100
+        shape.text = "Text " * 500
+        output = BytesIO()
+        deck.save(output)
+        report = compare_content([[]], [], output, "pptx")
+        codes = {w["code"] for w in report["warnings"] if w.get("slide") == 1}
+        self.assertEqual(codes, {"possible_text_overflow", "shape_outside_slide", "possible_shape_overlap"})
+
     def test_public_image(self):
         url = "https://example.org/a.jpg"
         with patch.object(tool, "download_web_image", return_value=image("JPEG")) as download:
@@ -109,3 +125,32 @@ class PowerPointTests(unittest.TestCase):
             result = self.render({"title": "A"}, {"title": "B", "image": {"id": "abc"}})
             self.assertIn("Slide 2", json.loads(result)["error"])
         self.publish.assert_not_called()
+
+
+class PowerPointProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generate_read_edit(self):
+        from fastmcp import Client
+        import server
+
+        self.enterContext(patch("server.get_http_headers", return_value={"authorization": "Bearer test"}))
+        self.enterContext(patch("utils.request_guard.get_user_id", return_value="alice"))
+        self.enterContext(patch("utils.office_export.get_user_id", return_value="alice"))
+        self.enterContext(patch("utils.office_export.create_knowledge"))
+        upload = self.enterContext(patch("utils.office_export.upload_file",
+                                         return_value=('{"file_path_download":"ok"}', {})))
+        self.enterContext(patch.object(tool, "download_file", return_value=image()))
+        async with Client(server.mcp) as client:
+            await client.call_tool("generate_powerpoint", {"body": {
+                "file_name": "Demo", "slides": [{"title": "Mai", "image": {"id": "photo"}}]}})
+            data = upload.call_args.kwargs["file_data"]
+            self.enterContext(patch("tools.powerpoint_edit.download_file", return_value=data))
+            report = (await client.call_tool("analyze_powerpoint", {"file_id": "demo"})).data
+            title = report["slides"][0]["objects"][0]
+            await client.call_tool("edit_powerpoint", {"body": {
+                "file_id": "demo", "file_name": "Update", "edits": [
+                    {"slide": 1, "shape_id": title["shape_id"], "run": 1,
+                     "expected": "Mai", "replacement": "Juni"}]}})
+            self.assertEqual(upload.call_count, 2)
+            result = Presentation(upload.call_args.kwargs["file_data"])
+            self.assertEqual(result.slides[0].shapes.title.text, "Juni")
+            self.assertEqual(result.slides[0].shapes[-1].image.ext, "png")

@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 from docx.oxml.ns import qn
 from lxml import etree
+from utils.powerpoint_quality import check_slides
 
 
 def _tokens(text):
@@ -171,6 +172,10 @@ def compare_content(rendered, fonts, source, extension, complete=True):
         elif extension == "xlsx":
             _spreadsheet(archive, expected, skipped)
         elif extension == "pptx":
+            try:
+                check_slides(source, warnings, skipped)
+            except Exception:
+                skipped.append("slide_geometry_unavailable")
             slides = [n for n in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
             if len(slides) != len(pages):
                 warnings.append({"code": "slide_page_count", "slides": len(slides), "pages": len(pages)})
