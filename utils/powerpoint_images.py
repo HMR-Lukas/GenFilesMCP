@@ -32,12 +32,8 @@ def _crop(size, width, height, alignment):
     return horizontal * offset, vertical / 2, horizontal * (1 - offset), vertical / 2
 
 
-def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
-    stream, size = data
+def picture_geometry(spec, size, bounds):
     left, top, available, space = bounds
-    caption_height = Pt(29) if gallery else Inches(0.65)
-    if spec.caption:
-        space -= caption_height
     if min(available, space) <= 0:
         raise ValueError("Choose a larger content placeholder.")
     limit = min(available, Cm(spec.width_cm)) if spec.width_cm else available
@@ -50,6 +46,16 @@ def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
         crop = (0, 0, 0, 0)
     offset = {"left": 0, "center": 0.5, "right": 1}[spec.alignment]
     x, y = left + round((available - w) * offset), top + (space - h) // 2
+    return (x, y, w, h), crop
+
+
+def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
+    stream, size = data
+    left, top, available, space = bounds
+    caption_height = Pt(29) if gallery else Inches(0.65)
+    if spec.caption:
+        space -= caption_height
+    (x, y, w, h), crop = picture_geometry(spec, size, (left, top, available, space))
     if slot is not None:
         picture = slot.insert_picture(stream)
         if (x, y, w, h) != bounds:

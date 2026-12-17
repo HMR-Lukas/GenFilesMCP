@@ -1,16 +1,29 @@
-"""Inspect slide objects and replace individual formatted text runs in a copy."""
+"""Inspect, preview and edit an uploaded presentation without overwriting it."""
+from hashlib import sha256
+import hmac
 from io import BytesIO
-from typing import Annotated
+import json
+import secrets
+from typing import Annotated, Literal
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree
 from pptx import Presentation
-from pydantic import BaseModel, Field
+from pptx.shapes.picture import Picture
+from pydantic import BaseModel, Field, model_validator
 
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.file_limits import check_office
+from utils.office_export import publish_office
 from utils.pydantic_models_endpoints import FileName, OfficeOutput
+from utils.powerpoint_models import Slide, SlideChart, SlideImage
+from utils.powerpoint_changes import apply_changes, chart_info
+from utils.request_guard import current_owner
+
+_PREVIEW_KEY = secrets.token_bytes(32)
+Index = Annotated[int, Field(ge=1)]
+Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 UploadId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]+$")]
 
@@ -23,10 +36,89 @@ class TextEdit(BaseModel, extra="forbid"):
     replacement: str = Field(max_length=4000, pattern=r"^[^\x00-\x1f]*$")
 
 
+class AddSlide(BaseModel, extra="forbid"):
+    op: Literal["add"]
+    content: Slide
+    position: Index | None = None
+
+
+class SlideTarget(BaseModel, extra="forbid"):
+    slide: Index
+
+
+class MoveSlide(SlideTarget):
+    op: Literal["move"]
+    position: Index
+
+
+class DuplicateSlide(SlideTarget):
+    op: Literal["duplicate"]
+    position: Index | None = None
+
+
+class DeleteSlide(SlideTarget):
+    op: Literal["delete"]
+
+
+class NotesEdit(SlideTarget):
+    op: Literal["notes"]
+    text: str = Field(max_length=5000)
+
+
+class PictureEdit(SlideTarget):
+    op: Literal["picture"]
+    shape_id: Index
+    image: SlideImage
+
+    @model_validator(mode="after")
+    def fixed_frame(self):
+        if self.image.caption or self.image.width_cm:
+            raise ValueError("Picture replacement uses the existing frame. Edit captions separately.")
+        return self
+
+
+class CellEdit(SlideTarget):
+    op: Literal["cell"]
+    shape_id: Index
+    row: Index
+    column: Index
+    text: str = Field(max_length=4000)
+
+
+class ChartEdit(SlideTarget):
+    op: Literal["chart"]
+    shape_id: Index
+    data: SlideChart
+
+
+class RunEdit(TextEdit):
+    op: Literal["text"]
+
+
+Change = Annotated[AddSlide | MoveSlide | DuplicateSlide | DeleteSlide | NotesEdit | PictureEdit |
+                   CellEdit | ChartEdit | RunEdit, Field(discriminator="op")]
+
+
 class EditPresentation(OfficeOutput, extra="forbid"):
     file_id: UploadId
     file_name: FileName
-    edits: list[TextEdit] = Field(min_length=1, max_length=100)
+    edits: list[TextEdit] = Field(default_factory=list, max_length=100)
+    changes: list[Change] = Field(default_factory=list, max_length=100)
+    expected_version: Digest | None = None
+    preview_only: bool | None = None
+    preview_id: Digest | None = None
+
+    @model_validator(mode="after")
+    def check_plan(self):
+        if bool(self.edits) == bool(self.changes):
+            raise ValueError("Use either changes or legacy text edits.")
+        if self.changes and not self.expected_version:
+            raise ValueError("Use source_version from analyze_powerpoint as expected_version.")
+        if self.preview_only is None:
+            self.preview_only = bool(self.changes)
+        if self.changes and not self.preview_only and not self.preview_id:
+            raise ValueError("Preview the changes first and pass preview_id.")
+        return self
 
 
 def load_upload(file_id, request, url):
@@ -45,19 +137,30 @@ def _runs(shape):
 
 def inspect_slides(source, start, count):
     deck = Presentation(source)
-    result = {"total": len(deck.slides), "slides": []}
+    result = {"total": len(deck.slides), "source_version": sha256(source.getbuffer()).hexdigest(),
+              "layouts": [layout.name for master in deck.slide_masters for layout in master.slide_layouts],
+              "slides": []}
     for number in range(start, min(start + count, len(deck.slides) + 1)):
         slide = deck.slides[number - 1]
         objects = []
         for shape in slide.shapes:
             item = {"shape_id": shape.shape_id, "name": shape.name[:150], "type": str(shape.shape_type)}
+            if isinstance(shape, Picture):
+                item["picture"] = {"alt_text": shape._element.nvPicPr.cNvPr.get("descr", "")[:500]}
+            if shape.has_table:
+                table = shape.table
+                item["table"] = {"rows": len(table.rows), "columns": len(table.columns),
+                                 "cells": [[table.cell(r, c).text[:200] for c in range(min(12, len(table.columns)))]
+                                           for r in range(min(20, len(table.rows)))]}
+            if shape.has_chart:
+                item["chart"] = chart_info(shape.chart)
             if shape.has_text_frame:
                 item["text"] = shape.text[:4000]
                 item["runs"] = [{"run": i, "text": run.text} for i, run in enumerate(_runs(shape), 1)
                                 if len(run.text) <= 4000]
             objects.append(item)
         notes = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
-        result["slides"].append({"slide": number, "layout": slide.slide_layout.name,
+        result["slides"].append({"slide": number, "slide_id": slide.slide_id, "layout": slide.slide_layout.name,
                                  "notes": notes.text[:4000] if notes is not None else "", "objects": objects})
         if len(str(result)) > 120000:
             raise ValueError("Too much slide content. Request a smaller range.")
@@ -92,3 +195,50 @@ def edit_slides(source, edits):
             copy.writestr(name, data)
     check_office(output, "pptx")
     return output
+
+
+def prepare_edit(source, body, request, url):
+    version = sha256(source.getbuffer()).hexdigest()
+    if body.expected_version and body.expected_version != version:
+        raise ValueError("Source changed. Run analyze_powerpoint again.")
+    if body.changes:
+        output, report = apply_changes(source, body, request, url)
+    else:
+        output = edit_slides(source, body.edits)
+        report = {"text_edits": len(body.edits)}
+        if not body.preview_only and not body.preview_id:
+            return output, None
+
+    # Bind the preview to the user, source and exact operations, including downloaded images.
+    # ZIP and embedded workbook timestamps can change between preview and publication.
+    plan = body.model_dump(exclude={"preview_id", "preview_only", "expected_version", "file_name",
+                                    "quality_check", "output_format"})
+    with ZipFile(output) as archive:
+        media = {name: sha256(archive.read(name)).hexdigest() for name in archive.namelist()
+                 if name.startswith("ppt/media/")}
+    owner = current_owner.get() or _get_bearer_token(request)
+    signature = json.dumps([owner, version, plan, media], sort_keys=True).encode()
+    preview_id = hmac.digest(_PREVIEW_KEY, signature, "sha256").hex()
+    output.seek(0)
+    if body.preview_only:
+        return None, {"preview_only": True, "preview_id": preview_id, "expected_version": version,
+                      "comparison": report}
+    if not hmac.compare_digest(preview_id, body.preview_id):
+        raise ValueError("Preview mismatch. Preview the changes again with the same account, file and images.")
+    return output, {"preview_only": False, "comparison": report}
+
+
+def edit_uploaded_powerpoint(body, request, url, enable_knowledge, knowledge_name):
+    try:
+        source = load_upload(body.file_id, request, url)
+        data, report = prepare_edit(source, body, request, url)
+    except ValueError as error:
+        return {"error": str(error)}
+    except Exception:
+        return {"error": "Could not edit the PPTX file. No copy was uploaded."}
+    if data is None:
+        return report
+    response = publish_office(data, "pptx", body.file_name, request, url, enable_knowledge,
+                              knowledge_name, body.output_format, body.quality_check)
+    result = json.loads(response) if isinstance(response, str) else response
+    return {**result, **(report or {})}

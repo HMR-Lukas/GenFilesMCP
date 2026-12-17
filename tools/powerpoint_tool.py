@@ -50,6 +50,7 @@ def _style_slide(slide, spec, cover, style):
     background.fore_color.rgb = ink if cover else paper
     bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.7), Inches(1.9 if cover else 0.3),
                                  Inches(1.05), Inches(0.07))
+    bar.name = "GenFiles accent"
     bar.fill.solid()
     bar.fill.fore_color.rgb = accent
     bar.line.fill.background()
@@ -126,6 +127,22 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
             raise ValueError("layout_name requires a template.")
         deck = Presentation()
         deck.slide_width = Inches(13.333)
+    try:
+        expected = append_slides(deck, slides, style, request, url, quality_check)
+    except ValueError as exc:
+        return dumps({"error": str(exc)})
+    buffer = BytesIO()
+    deck.save(buffer)
+    buffer.seek(0)
+    options = {}
+    if expected:
+        dimensions = deck.slide_width, deck.slide_height
+        options["template_check"] = compare_template(buffer, dimensions, expected)
+    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name,
+                          output_format, quality_check, **options)
+
+
+def append_slides(deck, slides, style, request, url, quality_check=False):
     cache = {}
     backgrounds = {}
     total = 0
@@ -143,7 +160,7 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
 
     dimensions = deck.slide_width, deck.slide_height
     expected = []
-    for number, spec in enumerate(slides, 1):
+    for number, spec in enumerate(slides, len(deck.slides) + 1):
         cover = not (spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
         slots = []
         if style.uses_template:
@@ -207,12 +224,5 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
                 add_picture(slide, style.logo, load(style.logo), logo_bounds)
         except (ValueError, OSError, SyntaxError) as error:
             reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
-            return dumps({"error": f"Slide {number} image ({role}): {reason}"})
-    buffer = BytesIO()
-    deck.save(buffer)
-    buffer.seek(0)
-    options = {}
-    if expected:
-        options["template_check"] = compare_template(buffer, dimensions, expected)
-    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name,
-                          output_format, quality_check, **options)
+            raise ValueError(f"Slide {number} image ({role}): {reason}") from None
+    return expected
