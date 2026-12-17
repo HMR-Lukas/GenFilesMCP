@@ -143,7 +143,7 @@ def _font_key(name):
     return re.sub(r"[\W_]", "", name.casefold())
 
 
-def compare_content(rendered, fonts, source, extension, complete=True):
+def compare_content(rendered, fonts, source, extension, complete=True, slide_boxes=None):
     warnings, skipped = [], []
     pages, positions = {}, defaultdict(list)
     actual = Counter()
@@ -173,7 +173,7 @@ def compare_content(rendered, fonts, source, extension, complete=True):
             _spreadsheet(archive, expected, skipped)
         elif extension == "pptx":
             try:
-                check_slides(source, warnings, skipped)
+                check_slides(source, warnings, skipped, slide_boxes)
             except Exception:
                 skipped.append("slide_geometry_unavailable")
             slides = [n for n in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]

@@ -1,6 +1,7 @@
 """Bounded local Poppler analysis and page previews for the PDF actually exported."""
 
 from io import BytesIO
+from collections import Counter
 import os
 from pathlib import Path
 import re
@@ -95,7 +96,7 @@ def _sheet_outline(run, end):
         return {}
 
 
-def inspect_pdf(pdf, source=None, extension=None, preview_page=None):
+def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_content=None):
     if len(pdf.getbuffer()) > MAX_DOWNLOAD or not pdf.getvalue().startswith(b"%PDF-"):
         raise ValueError("Provide a valid PDF up to 32 MiB.")
     if source is not None:
@@ -123,16 +124,24 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None):
             xml = run("pdftotext", "-bbox-layout", "-l", end, "input.pdf", "-")
             root_xml = etree.fromstring(xml, parser=etree.XMLParser(no_network=True, resolve_entities=False))
             rendered = []
+            slide_boxes = []
             edges = []
             for number, page in enumerate(root_xml.iter("{*}page"), 1):
                 width, height = float(page.get("width")), float(page.get("height"))
                 words = []
+                boxes = []
                 for word in page.iter("{*}word"):
                     x, y, right, bottom = (float(word.get(k)) for k in ("xMin", "yMin", "xMax", "yMax"))
                     if min(x, y, width-right, height-bottom) < 1:
                         edges.append(number)
                     words.append((word.text or "", x, y))
+                    if extension == "pptx":
+                        boxes.append((word.text or "", x, y, right, bottom))
                 rendered.append(words)
+                if extension == "pptx":
+                    slide_boxes.append((width, height, boxes))
+                    if page_content is not None:
+                        page_content.append(Counter(text for text, _, _ in words))
             if len(rendered) != end:
                 raise ValueError("PDF text extraction did not cover all requested pages.")
             font_lines = run("pdffonts", "-l", end, "input.pdf").decode(errors="replace").splitlines()[2:]
@@ -149,13 +158,14 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None):
                     starts = [p[0] for p in outline.values()]
                     pages = sorted(list(dict.fromkeys(starts + pages))[:max(6, min(len(starts), 12))])
             else:
-                report = compare_content(rendered, fonts, source, extension, complete=end == count)
+                report = compare_content(rendered, fonts, source, extension, complete=end == count,
+                                         slide_boxes=slide_boxes)
             report.update(page_count=count, pages_checked=end, preview_pages=pages, pdf_fonts=[name[:120] for name in fonts[:80]])
             if edges:
                 report["warnings"].append({"code": "text_near_page_edge", "pages": sorted(set(edges))})
-            raster_end = end if excel and preview_page is None else None
+            raster_end = end if (excel or extension == "pptx") and preview_page is None else None
             preview, blank = _preview(run, root, pages, preview_page is not None, raster_end=raster_end)
-            if excel:
+            if excel or extension == "pptx":
                 report["rasterized_pages"] = list(range(1, end+1)) if raster_end else pages
             if blank:
                 report["warnings"].append({"code": "possibly_blank_page", "pages": blank})

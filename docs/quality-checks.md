@@ -1,6 +1,6 @@
 # Document checks and page previews
 
-Ask Open WebUI to check a file and show its page preview. The check is optional. It adds a report and a PNG upload. It leaves the document contents unchanged.
+Ask Open WebUI to check a file and show its page preview. The optional check adds a report and a PNG upload. Use `inspect_document` to review an existing file without editing it.
 
 > Create a coffee menu with a three-column table of 35 items, repeated headers and prices in euros. Return DOCX and PDF, check the exported result and show the page preview. Mention any font substitutions or rows that need review.
 
@@ -54,7 +54,8 @@ Omit `preview_page` for an overview of up to six pages, or up to twelve for Exce
 - The report compares normalized word and number counts. Missing tokens can arise from hyphenation, numeric formatting, hidden text or clipping. Identical counts cannot prove that every value is in the right place.
 - For top-level Word tables, a unique word or identifier in the first cell locates a row. The check looks for the other cells on the same page. For a single number in the last column it also checks whether the number appears to the right at a similar height. Repeated keys can be ambiguous. A repeated header check looks for its words on each page with identified rows.
 - The font comparison uses explicit Word body fonts and PowerPoint run fonts where available. A missing PDF font name can indicate substitution, including metric-compatible alternatives. Theme fonts, glyph coverage and Excel font inheritance are outside this check.
-- Presentations use slide text and slide count. Charts, OCR, object overlap, page order and pixel-level parity with Microsoft Office require visual review.
+- Presentations use slide count, shape geometry and PDF word positions. Unique words can reveal overflow and overlapping text. Review intentional layering, charts, image crops and reading order manually. The overview shows up to six slides, while the full check rasterizes up to 60.
+- With quality checks enabled, `generate_powerpoint` tries one layout correction unless `repair_layout=false`. Existing presentations require explicit opt-in via `edit_powerpoint`. The second render must reduce warnings without introducing new ones or losing previously detected words on any slide. See [PowerPoint phase 10](powerpoint.md#phase-10--layout-prüfen-und-korrigieren).
 - Warnings include text close to a physical page edge and nearly white rasterized pages.
 
 ## Excel quality checks

@@ -85,7 +85,7 @@ def _convert(source, extension, user_id, target="pdf"):
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
                    output_format="original", quality_check=False, *, checked=None, optimize_excel=False,
-                   template_check=None):
+                   template_check=None, pptx_repair=None):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -102,7 +102,14 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
     elif quality_check:
         try:
             pdf = convert_to_pdf(source, extension, owner)
-            results["quality"], preview = inspect_pdf(pdf, source, extension)
+            if extension == "pptx" and pptx_repair is not None:
+                from utils.powerpoint_repair import verified_copy
+                words = []
+                report, preview = inspect_pdf(pdf, source, extension, page_content=words)
+                source, (pdf, results["quality"], preview) = verified_copy(
+                    source, (pdf, report, preview), owner, words, pptx_repair)
+            else:
+                results["quality"], preview = inspect_pdf(pdf, source, extension)
         except Exception as exc:
             logger.warning("Quality check failed (%s)", type(exc).__name__)
             pdf_error = "PDF conversion failed." if pdf is None else None

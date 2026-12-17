@@ -118,7 +118,7 @@ def _load_image(spec, request, url):
 
 
 def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
-                        output_format="original", quality_check=False, layout=None):
+                        output_format="original", quality_check=False, layout=None, repair_layout=True):
     style = layout or PowerPointLayout()
     if style.uses_template:
         deck = load_powerpoint_template(style, request, url)
@@ -135,6 +135,8 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
     deck.save(buffer)
     buffer.seek(0)
     options = {}
+    if quality_check and repair_layout:
+        options["pptx_repair"] = expected
     if expected:
         dimensions = deck.slide_width, deck.slide_height
         options["template_check"] = compare_template(buffer, dimensions, expected)

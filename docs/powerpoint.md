@@ -26,6 +26,17 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 7. **Folientypen und Vorlagenprüfung** – Neue Folien aus bearbeitbaren Formen aufbauen und die gespeicherte Präsentation mit der Vorlage vergleichen.
 8. **Bildgestaltung** – Galerien, Bildplatzhalter, Zuschnitt und Folienhintergründe mit Prüfung der Bildproportionen.
 9. **Präsentationen überarbeiten** – Änderungen an Folien und Objekten als Vorschau prüfen und nach Versionsabgleich in einer Kopie anwenden.
+10. **Layout korrigieren** – Textpositionen in der PDF prüfen und Korrekturen anhand eines zweiten Exports bewerten.
+
+## Phase 10 – Layout prüfen und korrigieren
+
+Bei `generate_powerpoint` aktiviert `quality_check: true` auch den Korrekturversuch. Für einen reinen Prüfbericht zusätzlich `repair_layout: false` setzen. Bei einer Vorlage müssen die geprüften Layouts und Bildrahmen weiterhin zur Vorlage passen.
+
+Bei hochgeladenen Dateien ist die Korrektur standardmäßig aus. Für eine korrigierte Kopie zuerst `analyze_powerpoint` aufrufen. Danach wie in Phase 9 mit `expected_version`, `repair_layout: true` und `preview_only: true` arbeiten. Ohne weitere Änderungen entfällt `changes`. Vor dem Speichern `comparison.layout_adjustment`, `remaining_warnings` und `unverified` prüfen. Bei der Übernahme die gleiche Konfiguration und die erhaltene `preview_id` verwenden.
+
+Die Prüfung vergleicht eindeutig zuordenbare Wörter im PDF mit den Textrahmen. Sie kann Überläufe und überlappende Texte erkennen. Pro Präsentation können bis zu 30 Objekte angepasst werden. Die Schriftgröße sinkt höchstens um 25 Prozent und nie unter 14 pt. Bilder und Textfelder können um bis zu 96 pt verschoben werden. Bilder können auch verkleinert oder in ihren Proportionen korrigiert werden.
+
+Die Kopie muss weniger Warnungen haben, darf keine neuen erzeugen und muss alle zuvor erkannten Wörter je Folie enthalten. Bei unvollständiger Prüfung, etwa über 60 Folien, bleibt der Stand vor der Layoutkorrektur erhalten. Bei einem Korrekturversuch zeigt `quality.layout_adjustment` die Änderungen oder den Grund für den Verzicht. Gewollte Überlagerungen und den Bildausschnitt in der Vorschau kontrollieren.
 
 ## Phase 7 – Strukturierte Folien
 

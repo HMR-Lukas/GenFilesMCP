@@ -169,7 +169,7 @@ def generate_powerpoint(
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
             KNOWLEDGE_COLLECTION_NAME,
-            body.output_format, body.quality_check, layout=body.layout
+            body.output_format, body.quality_check, layout=body.layout, repair_layout=body.repair_layout
         )
     except ValueError as exc:
         return dumps({"error": str(exc)})
@@ -323,6 +323,7 @@ def edit_powerpoint(body: EditPresentation) -> dict:
     """Analyze first. Use source_version as expected_version and changes with preview_only=true.
     Operations run in order with current one-based slide numbers and final positions. Add, duplicate,
     move, delete or change text, notes, picture, cell or chart. Replacing chart data rebuilds its workbook.
+    Set repair_layout=true for verified corrections, alone or with changes. Review layout_adjustment.
     Apply identical changes with preview_only=false and preview_id. Legacy edits replace exact text runs."""
     return edit_uploaded_powerpoint(body, build_request_context(), OWUI_URL, ENABLE_CREATE_KNOWLEDGE,
                                     KNOWLEDGE_COLLECTION_NAME)

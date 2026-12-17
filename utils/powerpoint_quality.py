@@ -2,6 +2,7 @@
 from math import ceil
 from hashlib import sha256
 from dataclasses import dataclass, field
+from collections import Counter
 
 from pptx import Presentation
 from pptx.shapes.picture import Picture
@@ -81,10 +82,57 @@ def _estimated_height(frame, width):
     return height
 
 
-def check_slides(source, warnings, skipped):
+def _rendered_warnings(deck, slide, number, page, warnings, skipped):
+    """Map unique rendered words back to their text boxes in slide coordinates."""
+    width, height, words = page
+    if len(words) > 1500 or not width or not height or len(slide.shapes) > 150:
+        skipped.append("slide_word_limit")
+        return
+    source_words = Counter()
+    owners = {}
+    for shape in slide.shapes:
+        if not shape.has_text_frame or shape.rotation:
+            continue
+        bounds = (shape.left, shape.top, shape.width, shape.height)
+        if None in bounds:
+            continue
+        for token in shape.text.split():
+            if len(token) >= 3:
+                source_words[token] += 1
+                owners[token] = (shape.shape_id, bounds)
+    counts = Counter(t for t, *_ in words)
+    sx, sy = deck.slide_width / width, deck.slide_height / height
+    overflow, overlap = set(), set()
+    active = []
+    for token, x, y, right, bottom in sorted(words, key=lambda word: word[2]):
+        if source_words[token] != 1 or counts[token] != 1:
+            continue
+        sid, (left, top, w, h) = owners[token]
+        # Ignore font ascenders and descenders just outside the text frame.
+        if (x * sx < left - Pt(4) or right * sx > left + w + Pt(4) or
+                not top - Pt(2) <= (y + bottom) * sy / 2 <= top + h + Pt(2)):
+            overflow.add(sid)
+        active = [a for a in active if a[4] > y]
+        for other, ox, oy, end, base in active:
+            if (sid != other and min(end, right) - max(x, ox) > 2 and
+                    min(base, bottom) - y > .35 * min(base - oy, bottom - y)):
+                overlap.add(tuple(sorted((sid, other))))
+        active.append((sid, x, y, right, bottom))
+    for sid in sorted(overflow):
+        warnings.append({"code": "rendered_text_overflow", "slide": number, "shape_id": sid})
+    for sid, other in sorted(overlap)[:20]:
+        warnings.append({"code": "rendered_text_overlap", "slide": number, "shape_id": sid,
+                         "other_shape_id": other})
+    if len(overlap) > 20:
+        skipped.append("slide_overlap_limit")
+
+
+def check_slides(source, warnings, skipped, slide_boxes=None):
     deck = Presentation(source)
     limit = len(warnings) + 60
     for number, slide in enumerate(deck.slides, 1):
+        if slide_boxes and len(slide_boxes) == len(deck.slides):
+            _rendered_warnings(deck, slide, number, slide_boxes[number-1], warnings, skipped)
         blips = slide._element.xpath("./p:cSld/p:bg/p:bgPr/a:blipFill/a:blip")
         for blip in blips:
             try:

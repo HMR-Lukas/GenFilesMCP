@@ -37,6 +37,7 @@ INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]
 
 
 class GeneratePowerPointRequest(OfficeOutput, extra="forbid"):
+    repair_layout: bool = Field(True, description="With quality_check, try a verified layout repair before upload.")
     layout: PowerPointLayout = Field(default_factory=PowerPointLayout)
     file_name: FileName
     slides: list[Slide] = Field(min_length=1, max_length=100)

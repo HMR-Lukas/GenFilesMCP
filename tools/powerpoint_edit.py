@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field, model_validator
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.file_limits import check_office
-from utils.office_export import publish_office
+from utils.office_export import convert_to_pdf, inspect_pdf, publish_office
+from utils.powerpoint_repair import verified_copy
 from utils.pydantic_models_endpoints import FileName, OfficeOutput
 from utils.powerpoint_models import Slide, SlideChart, SlideImage
 from utils.powerpoint_changes import apply_changes, chart_info
@@ -100,6 +101,7 @@ Change = Annotated[AddSlide | MoveSlide | DuplicateSlide | DeleteSlide | NotesEd
 
 
 class EditPresentation(OfficeOutput, extra="forbid"):
+    repair_layout: bool = Field(False, description="Preview and verify layout corrections on the edited copy.")
     file_id: UploadId
     file_name: FileName
     edits: list[TextEdit] = Field(default_factory=list, max_length=100)
@@ -110,13 +112,14 @@ class EditPresentation(OfficeOutput, extra="forbid"):
 
     @model_validator(mode="after")
     def check_plan(self):
-        if bool(self.edits) == bool(self.changes):
-            raise ValueError("Use either changes or legacy text edits.")
-        if self.changes and not self.expected_version:
+        versioned = bool(self.changes or self.repair_layout)
+        if bool(self.edits) == versioned:
+            raise ValueError("Use changes or repair_layout, or legacy text edits separately.")
+        if versioned and not self.expected_version:
             raise ValueError("Use source_version from analyze_powerpoint as expected_version.")
         if self.preview_only is None:
-            self.preview_only = bool(self.changes)
-        if self.changes and not self.preview_only and not self.preview_id:
+            self.preview_only = versioned
+        if versioned and not self.preview_only and not self.preview_id:
             raise ValueError("Preview the changes first and pass preview_id.")
         return self
 
@@ -197,12 +200,14 @@ def edit_slides(source, edits):
     return output
 
 
-def prepare_edit(source, body, request, url):
+def prepare_edit(source, body, request, url, *, checked=None):
     version = sha256(source.getbuffer()).hexdigest()
     if body.expected_version and body.expected_version != version:
         raise ValueError("Source changed. Run analyze_powerpoint again.")
     if body.changes:
         output, report = apply_changes(source, body, request, url)
+    elif body.repair_layout:
+        output, report = source, {"steps": []}
     else:
         output = edit_slides(source, body.edits)
         report = {"text_edits": len(body.edits)}
@@ -213,6 +218,19 @@ def prepare_edit(source, body, request, url):
     # ZIP and embedded workbook timestamps can change between preview and publication.
     plan = body.model_dump(exclude={"preview_id", "preview_only", "expected_version", "file_name",
                                     "quality_check", "output_format"})
+    if body.repair_layout:
+        account = current_owner.get() if isinstance(request.get("headers"), dict) else None
+        pdf = convert_to_pdf(output, "pptx", account)
+        words = []
+        initial, preview = inspect_pdf(pdf, output, "pptx", page_content=words)
+        output, review = verified_copy(output, (pdf, initial, preview), account, words)
+        quality = review[1]
+        report["layout_adjustment"] = quality.get("layout_adjustment", {"applied": False, "reason": "no_target"})
+        report["remaining_warnings"] = quality["warnings"]
+        report["unverified"] = quality["unverified"]
+        plan["verified_layout"] = report["layout_adjustment"]
+        if checked is not None:
+            checked["checked"] = review
     with ZipFile(output) as archive:
         media = {name: sha256(archive.read(name)).hexdigest() for name in archive.namelist()
                  if name.startswith("ppt/media/")}
@@ -229,9 +247,10 @@ def prepare_edit(source, body, request, url):
 
 
 def edit_uploaded_powerpoint(body, request, url, enable_knowledge, knowledge_name):
+    checked = {}
     try:
         source = load_upload(body.file_id, request, url)
-        data, report = prepare_edit(source, body, request, url)
+        data, report = prepare_edit(source, body, request, url, checked=checked)
     except ValueError as error:
         return {"error": str(error)}
     except Exception:
@@ -239,6 +258,6 @@ def edit_uploaded_powerpoint(body, request, url, enable_knowledge, knowledge_nam
     if data is None:
         return report
     response = publish_office(data, "pptx", body.file_name, request, url, enable_knowledge,
-                              knowledge_name, body.output_format, body.quality_check)
+                              knowledge_name, body.output_format, body.quality_check or body.repair_layout, **checked)
     result = json.loads(response) if isinstance(response, str) else response
     return {**result, **(report or {})}
