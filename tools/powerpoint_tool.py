@@ -14,7 +14,9 @@ from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.design_library import load_powerpoint_template
 from utils.powerpoint_models import PowerPointLayout
-from utils.powerpoint_template import template_slide
+from utils.powerpoint_template import choose_layout, template_slide
+from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
+from utils.powerpoint_sections import add_section_content
 from utils.file_limits import MAX_DOWNLOAD, check_image
 from utils.office_export import publish_office
 from utils.web_image import download_web_image
@@ -149,10 +151,17 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
         deck.slide_width = Inches(13.333)
     cache = {}
     total = 0
+    dimensions = deck.slide_width, deck.slide_height
+    expected = []
     for number, spec in enumerate(slides, 1):
-        cover = not (spec.bullets or spec.image or spec.table or spec.chart)
+        cover = not (spec.bullets or spec.image or spec.table or spec.chart or spec.items)
         if style.uses_template:
-            slide, bounds = template_slide(deck, spec, cover, style)
+            chosen = choose_layout(deck, spec, cover)
+            fallbacks = []
+            if quality_check:
+                expected.append(TemplateExpectation(template_signature(chosen), spec.layout_name, fallbacks))
+            slide, regions = template_slide(deck, spec, cover, style, chosen, fallbacks)
+            bounds = regions[0]
             if style.background_color:
                 slide.background.fill.solid()
                 slide.background.fill.fore_color.rgb = RGBColor.from_string(style.background_color.upper())
@@ -163,6 +172,13 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
             bounds = (Inches(0.7), Inches(1.7), Inches(11.93), Inches(5.2))
             if spec.image and spec.bullets:
                 bounds = (Inches(6.9), Inches(1.7), Inches(5.83), Inches(5.25))
+            regions = [bounds]
+        if spec.items:
+            start = len(slide.shapes)
+            add_section_content(slide, spec, regions, style)
+            if expected:
+                expected[-1].regions = regions
+                expected[-1].content_ids = {s.shape_id for i, s in enumerate(slide.shapes) if i >= start}
         if spec.notes:
             slide.notes_slide.notes_text_frame.text = spec.notes
         if spec.table:
@@ -189,4 +205,8 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
     buffer = BytesIO()
     deck.save(buffer)
     buffer.seek(0)
-    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name, output_format, quality_check)
+    options = {}
+    if expected:
+        options["template_check"] = compare_template(buffer, dimensions, expected)
+    return publish_office(buffer, "pptx", file_name, request, url, enable_knowledge, knowledge_name,
+                          output_format, quality_check, **options)

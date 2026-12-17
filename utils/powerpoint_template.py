@@ -77,7 +77,7 @@ TITLES = {PH.TITLE, PH.CENTER_TITLE}
 BODIES = {PH.BODY, PH.OBJECT}
 
 
-def _choose(deck, spec, cover):
+def choose_layout(deck, spec, cover):
     layouts = [item for master in deck.slide_masters for item in master.slide_layouts]
     if spec.layout_name:
         matches = [item for item in layouts if item.name == spec.layout_name]
@@ -89,16 +89,20 @@ def _choose(deck, spec, cover):
         types = [p.placeholder_format.type for p in item.placeholders]
         count = sum(t in BODIES for t in types)
         title = any(t in TITLES for t in types)
+        if spec.kind == "section":
+            return (title and PH.BODY in types and count == 1, title, PH.SUBTITLE in types)
+        if spec.kind == "comparison":
+            return (title, count == 2, count == 1, -count)
         if cover:
             return (PH.SUBTITLE in types, PH.CENTER_TITLE in types, title, -count)
-        return (title, count == 1, PH.SUBTITLE not in types, -count)
+        return (title, count == 1, PH.OBJECT in types, PH.SUBTITLE not in types, -count)
 
     return max(layouts, key=score)
 
 
-def template_slide(deck, spec, cover, style):
+def template_slide(deck, spec, cover, style, layout, fallbacks):
     """Keep inherited formatting and fit generated content to the selected placeholder."""
-    slide = deck.slides.add_slide(_choose(deck, spec, cover))
+    slide = deck.slides.add_slide(layout)
     width, height = deck.slide_width, deck.slide_height
 
     def find(types):
@@ -107,6 +111,7 @@ def template_slide(deck, spec, cover, style):
     def write(shape, text, top, size, title=False):
         fallback = shape is None
         if fallback:
+            fallbacks.append("title" if title else "subtitle")
             shape = slide.shapes.add_textbox(width // 20, int(height * top), width * 9 // 10, height // 5)
             shape.text_frame.word_wrap = True
         shape.text = text
@@ -122,7 +127,10 @@ def template_slide(deck, spec, cover, style):
 
     write(find(TITLES), spec.title, 0.30 if cover else 0.04, 30, True)
     if spec.subtitle:
-        write(find({PH.SUBTITLE}), spec.subtitle, 0.55, 20)
+        subtitle = find({PH.SUBTITLE})
+        if subtitle is None and spec.kind == "section":
+            subtitle = find({PH.BODY})
+        write(subtitle, spec.subtitle, 0.55, 20)
     bodies = [p for p in slide.placeholders if p.placeholder_format.type in BODIES]
     body = bodies[0] if bodies else None
     media = find({PH.PICTURE}) if spec.image else None
@@ -132,9 +140,16 @@ def template_slide(deck, spec, cover, style):
         media = find({PH.CHART})
     if spec.image and spec.bullets and media is None and len(bodies) > 1:
         media = bodies[1]
+    def usable(shape):
+        return (shape is not None and shape.left is not None and shape.top is not None
+                and shape.width and shape.height and shape.width > 0 and shape.height > 0)
+
     bounds = (width // 20, height // 4, width * 9 // 10, height * 2 // 3)
-    if body is not None and all(v is not None for v in (body.left, body.top, body.width, body.height)):
+    if usable(body):
         bounds = body.left, body.top, body.width, body.height
+    elif not cover and (spec.bullets or not usable(media)):
+        fallbacks.append("content")
+        body = None
     x, y, w, h = bounds
     if spec.bullets:
         if body is None:
@@ -145,10 +160,13 @@ def template_slide(deck, spec, cover, style):
         if spec.image and media is None:
             body.width = w * 48 // 100
             bounds = x + w * 52 // 100, y, w * 48 // 100, h
-    if media is not None and all(v is not None for v in (media.left, media.top, media.width, media.height)):
+    if usable(media):
         bounds = media.left, media.top, media.width, media.height
+    regions = [bounds]
+    if spec.kind == "comparison" and len(bodies) >= 2 and all(usable(p) for p in bodies[:2]):
+        regions = [(p.left, p.top, p.width, p.height) for p in bodies[:2]]
     # Unused placeholders otherwise show editing prompts over charts and images.
     for placeholder in list(slide.placeholders):
         if not placeholder.text:
             slide.shapes._spTree.remove(placeholder._element)
-    return slide, bounds
+    return slide, regions

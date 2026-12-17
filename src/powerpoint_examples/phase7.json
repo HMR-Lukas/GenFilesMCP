@@ -1,0 +1,50 @@
+{
+  "file_name": "Radstationen",
+  "layout": {"template_url": "https://raw.githubusercontent.com/scanny/python-pptx/master/src/pptx/templates/default.pptx"},
+  "output_format": "both",
+  "quality_check": true,
+  "slides": [
+    {"title": "Radstationen im Quartier", "subtitle": "Pilotprojekt · Beispieldaten"},
+    {"title": "Agenda", "kind": "agenda", "items": [
+      {"label": "Pilotbetrieb", "text": "Was haben wir erreicht?"},
+      {"label": "Nutzung", "text": "Wie läuft die Ausleihe ab?"},
+      {"label": "Ausbau", "text": "Welche Standorte kommen hinzu?"}
+    ]},
+    {"title": "Pilotbetrieb", "kind": "section", "subtitle": "Die ersten drei Monate"},
+    {"title": "Nutzung im ersten Quartal", "kind": "kpi", "items": [
+      {"label": "Ausleihen", "value": "1.240", "text": "An allen Stationen"},
+      {"label": "Stationen", "value": "3", "text": "Im Stadtgebiet"},
+      {"label": "Zufriedenheit", "value": "92 %", "text": "Bei 100 Antworten"}
+    ]},
+    {"title": "Vom Test zum Regelbetrieb", "kind": "timeline", "items": [
+      {"label": "Januar", "text": "Erste Station am Bahnhof"},
+      {"label": "Februar", "text": "Zwei weitere Stationen"},
+      {"label": "März", "text": "Befragung der Nutzer"}
+    ]},
+    {"title": "So funktioniert die Ausleihe", "kind": "process", "items": [
+      {"label": "Auswählen", "text": "Freies Rad in der App finden"},
+      {"label": "Entsperren", "text": "QR-Code am Rad scannen"},
+      {"label": "Zurückgeben", "text": "Rad an der Station abschließen"}
+    ]},
+    {"title": "Rückgabe im Vergleich", "kind": "comparison", "items": [
+      {"label": "Vorher", "text": "Die Rückgabe war nur am Ausgangspunkt möglich."},
+      {"label": "Heute", "text": "Alle drei Stationen nehmen die Räder an."}
+    ]},
+    {"title": "SWOT-Analyse", "kind": "swot", "items": [
+      {"label": "Stärken", "text": "Hohe Zufriedenheit der Nutzer"},
+      {"label": "Schwächen", "text": "Wenige Stellplätze am Bahnhof"},
+      {"label": "Chancen", "text": "Neue Standorte am Campus"},
+      {"label": "Risiken", "text": "Steigende Wartungskosten"}
+    ]},
+    {"title": "Ausbau im zweiten Quartal", "kind": "roadmap", "items": [
+      {"label": "April", "text": "Standorte prüfen"},
+      {"label": "Mai", "text": "Stellplätze einrichten"},
+      {"label": "Juni", "text": "Campus anbinden"}
+    ]},
+    {"title": "Entscheidung zum Ausbau", "kind": "summary", "items": [
+      {"label": "Ergebnis", "text": "1.240 Ausleihen im ersten Quartal"},
+      {"label": "Engpass", "text": "Zu wenige Stellplätze am Bahnhof"},
+      {"label": "Empfehlung", "text": "Zuerst den Bahnhof erweitern, dann den Campus anbinden."}
+    ]}
+  ]
+}

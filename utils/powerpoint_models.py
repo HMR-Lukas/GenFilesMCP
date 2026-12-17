@@ -67,7 +67,16 @@ class SlideChart(BaseModel, extra="forbid"):
         return self
 
 
+class SlideItem(BaseModel, extra="forbid"):
+    label: str = Field(min_length=1, max_length=50)
+    text: str = Field("", max_length=160)
+    value: str = Field("", max_length=22, description="Displayed KPI, e.g. 42%.")
+
+
 class Slide(BaseModel, extra="forbid"):
+    kind: Literal["auto", "agenda", "section", "kpi", "timeline", "roadmap", "process",
+                  "comparison", "swot", "summary"] = "auto"
+    items: list[SlideItem] = Field(default_factory=list, max_length=8)
     layout_name: str | None = Field(None, min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
     bullets: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
@@ -79,6 +88,17 @@ class Slide(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def check_layout(self):
+        if self.kind == "auto" and self.items:
+            raise ValueError("Select a slide kind for items.")
+        if self.kind != "auto":
+            if self.bullets or self.image or self.table or self.chart or (self.subtitle and self.kind != "section"):
+                raise ValueError("Use items for structured slides and subtitle only for section dividers.")
+            low, high = {"section": (0, 0), "agenda": (2, 8), "summary": (1, 5), "comparison": (2, 2),
+                         "kpi": (1, 4), "swot": (4, 4)}.get(self.kind, (2, 6))
+            if not low <= len(self.items) <= high:
+                raise ValueError(f"{self.kind} requires {low} to {high} items.")
+            if any(bool(item.value.strip()) != (self.kind == "kpi") for item in self.items):
+                raise ValueError("Provide value for every KPI and omit it for other slide kinds.")
         if sum(bool(x) for x in (self.subtitle, self.image or self.bullets, self.table, self.chart)) > 1:
             raise ValueError("Choose subtitle, bullets with optional image, table or chart.")
         return self

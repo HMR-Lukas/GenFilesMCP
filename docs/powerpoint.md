@@ -23,6 +23,35 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 4. **Bestandsdateien** – Folien und Objekte mit IDs auslesen, Text gezielt in einer Kopie ändern, unveränderte Folien und Master prüfen.
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
 6. **Design und Vorlagen** – PPTX und POTX aus dem Chat, der Bibliothek oder von öffentlichen HTTPS-Adressen verwenden. Folienmaster, Seitenformat und Layouts beibehalten.
+7. **Folientypen und Vorlagenprüfung** – Neue Folien aus bearbeitbaren Formen aufbauen und die gespeicherte Präsentation mit der Vorlage vergleichen.
+
+## Phase 7 – Strukturierte Folien
+
+Eine [Beispielanfrage mit zehn Folien](../src/powerpoint_examples/phase7.json) zeigt alle Varianten. Jede Folie hat einen `title`. Für die folgenden Typen wird `kind` gesetzt. Jeder Eintrag unter `items` hat ein `label` und optional einen kurzen Erklärungstext in `text`. Tabellen, Diagramme, Aufzählungen und Bilder stehen auf eigenen Folien. Die Texte und Formen sind in PowerPoint einzeln bearbeitbar.
+
+| Folie | kind | Inhalt |
+|---|---|---|
+| Agenda | `agenda` | 2 bis 8 nummerierte Themen |
+| Abschnittstrenner | `section` | Optionaler `subtitle`, keine Einträge |
+| Kennzahlen | `kpi` | 1 bis 4 Werte, jeweils zusätzlich `value` als Text wie „92 %“ |
+| Zeitstrahl | `timeline` | 2 bis 6 Meilensteine |
+| Roadmap | `roadmap` | 2 bis 6 Phasen |
+| Prozess | `process` | 2 bis 6 aufeinanderfolgende Schritte |
+| Vergleich | `comparison` | Genau 2 Seiten, z. B. vorher und nachher |
+| SWOT | `swot` | Vier Felder mit den gewünschten Beschriftungen für Stärken, Schwächen, Chancen und Risiken |
+| Management Summary | `summary` | 1 bis 5 Kernaussagen |
+
+### Abgleich mit der Vorlage
+
+Bei `generate_powerpoint` mit Vorlage und `quality_check: true` enthält `quality.template` die tatsächlich verwendeten Layoutnamen in Folienreihenfolge, Warnungen und den Status `matched` oder `review`. Der Generator öffnet die fertige Datei erneut und prüft Seitenformat, Folienanzahl, Layout, Master und zugehöriges Design. Für strukturierte Einträge prüft er zusätzlich, ob die Formen innerhalb der gewählten Inhaltsflächen liegen.
+
+Bei `template_placeholder_fallback` fehlte ein passender Platzhalter. Die Folie kann ein automatisch gesetztes Textfeld oder eine Ersatzfläche enthalten. Mit `inspect_powerpoint_template` ein passenderes Layout auswählen. Für einen Vergleich eignen sich zwei Inhaltsplatzhalter. Ein expliziter `layout_name` hat Vorrang vor der automatischen Auswahl.
+
+Der Abgleich ist strukturell. Er bewertet keine beabsichtigten Farbänderungen, prüft keine pixelgenaue Darstellung und kann Ersatzschriften bei geerbten Designschriften nicht zuverlässig erkennen. Deshalb auch `quality.unverified` und die PDF-Vorschau beachten.
+
+### Open-WebUI-Test
+
+> Verwende die angehängte PowerPoint-Vorlage einmalig. Prüfe ihre Layouts und erstelle eine Präsentation über ein Fahrradprojekt mit Agenda, Abschnittstrenner, Kennzahlen, Zeitstrahl, Prozess, Vorher-Nachher-Vergleich, SWOT, Roadmap und Management Summary. Verwende alle passenden strukturierten Folientypen. Behalte das Vorlagendesign bei. Prüfe das Ergebnis mit quality_check und gib die verwendeten Layouts, alle Warnungen, PPTX, PDF und Vorschau aus.
 
 ## Phase 6 – Eigene Vorlagen
 

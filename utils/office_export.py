@@ -84,7 +84,8 @@ def _convert(source, extension, user_id, target="pdf"):
 
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
-                   output_format="original", quality_check=False, *, checked=None, optimize_excel=False):
+                   output_format="original", quality_check=False, *, checked=None, optimize_excel=False,
+                   template_check=None):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -106,6 +107,11 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
             logger.warning("Quality check failed (%s)", type(exc).__name__)
             pdf_error = "PDF conversion failed." if pdf is None else None
             results["quality"] = {"status": "unavailable", "reason": pdf_error or "PDF inspection failed."}
+    if template_check is not None and quality_check:
+        report = results["quality"]
+        report["template"] = template_check
+        if template_check["warnings"] and report["status"] != "unavailable":
+            report["status"] = "review"
     if optimize_excel and extension == "xlsx" and quality_check and results["quality"].get("warnings"):
         from utils.excel_quality import improved, wider_copy
         try:
