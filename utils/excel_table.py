@@ -103,7 +103,7 @@ def _extend_rules(sheet, bounds, last, rows):
         if rule.tag == NS+"dataValidation":
             for i, record in enumerate(rows, last+1):
                 _check_dropdown(rule, record[x-left], f"{sheet.name}!{get_column_letter(x)}{i}")
-        elif any(item.get("type") not in ("dataBar", "colorScale", "cellIs")
+        elif any(item.get("type") not in ("dataBar", "colorScale", "cellIs", "iconSet")
                  for item in rule.findall(NS+"cfRule")):
             raise ExcelError("Unsupported conditional formatting for expansion.")
         letter = get_column_letter(x)

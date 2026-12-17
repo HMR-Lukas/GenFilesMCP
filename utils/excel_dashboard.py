@@ -57,7 +57,7 @@ def prepare_dashboard(sheets, dashboard):
     labels, values, columns = [], [], {}
     for metric in dashboard.metrics:
         setting = numeric(metric.column)
-        col = get_column_letter(headers.index(metric.column)+1)
+        col = get_column_letter(headers.index(metric.column)+source.first_col)
         ref = f"{quote_sheetname(source.name)}!{col}{first}:{col}{last}"
         labels.append(metric.label)
         values.append(FormulaCell(formula=f"{metric.aggregate.upper()}({ref})"))
@@ -86,7 +86,7 @@ def _chart(source, ws, config, palette):
     else:
         chart.legend.position = "b"
     first, last = source.header_row + 1, source.header_row + len(source.rows)
-    category = source.headers.index(config.category)+1
+    category = source.headers.index(config.category)+source.first_col
     labels = Reference(ws, min_col=category, min_row=first, max_row=last)
     dates = source.columns.get(config.category, ExcelColumn()).type == "date" and config.type != "pie"
     if config.type in ("column", "line"):
@@ -96,7 +96,7 @@ def _chart(source, ws, config, palette):
         if len(set(months)) == len(months):
             chart.x_axis.numFmt = "mmm yy"
     for i, name in enumerate(config.series):
-        col = source.headers.index(name)+1
+        col = source.headers.index(name)+source.first_col
         chart.add_data(Reference(ws, min_col=col, min_row=source.header_row, max_row=last), titles_from_data=True)
         series = chart.series[-1]
         series.cat = (AxDataSource(numRef=NumRef(f=str(labels))) if dates
@@ -145,6 +145,10 @@ def draw_dashboard(book, spec, source, dashboard, design):
     accent = design.header_color.lstrip("#")
     ink = (design.text_color or "173848").lstrip("#")
     palette = [ink if design.preset == "minimal" else accent, "D47C36", "299D91", "6575BD", "CC5671", "99AA51"]
+    if design.accent_color:
+        palette[1] = design.accent_color.lstrip("#")
+    for index, color in enumerate(design.chart_colors or []):
+        palette[index] = color.lstrip("#")
     if dashboard.metrics:
         ws.row_dimensions[2].height = 30
         ws.row_dimensions[3].height = 40
@@ -182,7 +186,7 @@ def verify_charts(buffer, dashboard, source):
                 raise ExcelError("Unexpected chart series count.")
             for item, name in zip(items, config.series):
                 for tag, header in (("cat", config.category), ("val", name)):
-                    col = get_column_letter(source.headers.index(header)+1)
+                    col = get_column_letter(source.headers.index(header)+source.first_col)
                     ref = f"{quote_sheetname(source.name)}!${col}${source.header_row+1}"
                     if len(source.rows) > 1:
                         ref += f":${col}${source.header_row+len(source.rows)}"

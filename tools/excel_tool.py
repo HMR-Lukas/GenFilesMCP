@@ -19,6 +19,7 @@ from utils.download_file import download_file
 from utils.design_library import load_excel_design
 from utils.excel_design import ExcelLayout
 from utils.excel_columns import ExcelColumn
+from utils.excel_layout import decorate
 from utils.excel_formulas import compile_formulas
 from utils.excel_calculation import with_calculated_values
 from utils.excel_dashboard import prepare_dashboard, draw_dashboard, verify_charts
@@ -95,7 +96,7 @@ def inspect_uploaded_excel(file_id, request, url, sheet=None, area=None, offset=
 def _column_rules(sheet, spec, columns):
     if not spec.rows:
         return
-    for i, setting in enumerate(columns, 1):
+    for i, setting in enumerate(columns, spec.first_col):
         letter = get_column_letter(i)
         area = f"{letter}{spec.header_row+1}:{letter}{spec.header_row+len(spec.rows)}"
         if setting.choices:
@@ -133,24 +134,19 @@ def build_excel(sheets, design, dashboard=None):
     formulas = compile_formulas(sheets)
     book = Workbook()
     book.remove(book.active)
-    for spec in sheets:
-        sheet = book.create_sheet(spec.name)
+
+    def draw_block(sheet, spec, widths_by_col, multiple):
+        padded = bool(spec.table_name) or design.preset in ("quote", "invoice")
         header = spec.header_row
         totals = spec.has_totals
         columns = [spec.columns.get(name, general) for name in spec.headers]
         _column_rules(sheet, spec, columns)
-        sheet.freeze_panes = f"A{header+1}"
-        sheet.sheet_view.showGridLines = design.gridlines
-        sheet.sheet_properties.pageSetUpPr.fitToPage = True
-        sheet.page_setup.fitToWidth = 1
-        sheet.page_setup.fitToHeight = 0
-        sheet.print_title_rows = f"1:{header}"
         if spec.table_name:
             fields = []
             for i, (name, setting) in enumerate(zip(spec.headers, columns), 1):
                 field = TableColumn(id=i, name=name, totalsRowFunction="countNums" if setting.total == "count" else setting.total)
                 if setting.formula:
-                    first = formulas[spec.name, f"{get_column_letter(i)}{header+1}"]
+                    first = formulas[sheet.title, f"{get_column_letter(spec.first_col+i-1)}{header+1}"]
                     field.calculatedColumnFormula = TableFormula(attr_text=first[1:])
                 if i == 1 and spec.total_label:
                     field.totalsRowLabel = spec.total_label
@@ -159,12 +155,13 @@ def build_excel(sheets, design, dashboard=None):
                           totalsRowCount=int(totals), totalsRowShown=totals,
                           autoFilter=AutoFilter(ref=spec.data_ref))
             sheet.add_table(table)
-        elif design.auto_filter:
+        elif design.auto_filter and not multiple:
             sheet.auto_filter.ref = spec.data_ref
         if spec.title:
             if len(columns) > 1:
-                sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(columns))
-            title = sheet.cell(1, 1, spec.title)
+                sheet.merge_cells(start_row=spec.top, start_column=spec.first_col,
+                                  end_row=spec.top, end_column=spec.max_column)
+            title = sheet.cell(spec.top, spec.first_col, spec.title)
             title.data_type = "s"
             title.font = title_font
             title.fill = header_fill
@@ -179,13 +176,13 @@ def build_excel(sheets, design, dashboard=None):
             for col, value in enumerate(values, 1):
                 setting = columns[col-1]
                 is_header = row == header
-                formula = formulas.get((spec.name, f"{get_column_letter(col)}{row}"))
+                formula = formulas.get((sheet.title, f"{get_column_letter(spec.first_col+col-1)}{row}"))
                 if formula:
                     value = formula
                 elif not is_header and not is_total:
                     value = setting.convert(value)
                 # Preserve empty text separately from a missing value on reload.
-                cell = sheet.cell(row, col, CellRichText([""]) if value == "" else value)
+                cell = sheet.cell(row, spec.first_col+col-1, CellRichText([""]) if value == "" else value)
                 if isinstance(value, str) and not formula:
                     cell.data_type = "s"
                 if is_header or is_total:
@@ -218,7 +215,7 @@ def build_excel(sheets, design, dashboard=None):
                         horizontal = "left"
                     elif type(value) in (float, int):
                         horizontal = "right"
-                indent = int(bool(spec.table_name) and horizontal in ("left", "right"))
+                indent = int(padded and horizontal in ("left", "right"))
                 padding = 5 if is_header and (spec.table_name or design.auto_filter) else 3
                 padding += indent * 2
                 scale = design.font_size / 11
@@ -227,21 +224,44 @@ def build_excel(sheets, design, dashboard=None):
                 wrap = len(lines) > 1 or width > limit
                 if wrap:
                     height = max(height, sum(max(1, ceil(len(line)*scale / (limit-padding))) for line in lines))
-                if is_header or is_total or wrap or setting.align or spec.table_name:
+                if is_header or is_total or wrap or setting.align or padded:
                     cell.alignment = Alignment(horizontal=horizontal, indent=indent,
                                                vertical="center", wrap_text=wrap)
                 if not setting.width:
                     widths[col-1] = min(limit, max(widths[col-1], width))
-            if row == header or height > 1 or spec.table_name:
-                sheet.row_dimensions[row].height = min(405, design.font_size * 1.35 * height + 8)
+            if row == header or height > 1 or padded:
+                dim = sheet.row_dimensions[row]
+                dim.height = max(dim.height or 0, min(405, design.font_size * 1.35 * height + 8))
         if spec.title:
             lines = sum(max(1, ceil(len(line) * (design.font_size+5) / 11 / (sum(widths)-4)))
                         for line in spec.title.split("\n"))
-            sheet.row_dimensions[1].height = min(405, (design.font_size+5)*1.5*lines + 12)
-        if sum(widths) > 100:
-            sheet.page_setup.orientation = "landscape"
-        for col, width in enumerate(widths, 1):
+            dim = sheet.row_dimensions[spec.top]
+            dim.height = max(dim.height or 0, min(405, (design.font_size+5)*1.5*lines + 12))
+        for col, width in enumerate(widths, spec.first_col):
+            widths_by_col[col] = max(widths_by_col.get(col, 0), width)
+
+    for layout in sheets:
+        sheet = book.create_sheet(layout.name)
+        sheet.sheet_view.showGridLines = design.gridlines
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        if not layout.tables and layout.top == 1:
+            sheet.freeze_panes = f"A{layout.header_row+1}"
+            sheet.print_title_rows = f"1:{layout.header_row}"
+        widths_by_col = {}
+        for block in layout.blocks:
+            draw_block(sheet, block, widths_by_col, bool(layout.tables))
+        for col, width in widths_by_col.items():
             sheet.column_dimensions[get_column_letter(col)].width = width
+        if sum(widths_by_col.get(i, 9) for i in range(1, layout.dimensions[1]+1)) > 100:
+            sheet.page_setup.orientation = "landscape"
+        if layout.sections or layout.tables:
+            sheet.print_options.horizontalCentered = True
+            sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+            sheet.page_margins.left = sheet.page_margins.right = 0.4
+            sheet.page_margins.top = sheet.page_margins.bottom = 0.55
+        decorate(sheet, layout, design)
     if dashboard:
         draw_dashboard(book, summary, source, dashboard, design)
     buffer = BytesIO()

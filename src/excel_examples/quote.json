@@ -1,0 +1,153 @@
+{
+  "file_name": "Angebot",
+  "layout": {
+    "preset": "quote"
+  },
+  "quality_check": true,
+  "sheets": [
+    {
+      "name": "Angebot",
+      "start": "B7",
+      "headers": [
+        "Leistung",
+        "Menge",
+        "Einzelpreis",
+        "Betrag"
+      ],
+      "rows": [
+        [
+          "Konzeption",
+          4,
+          105,
+          null
+        ],
+        [
+          "Gestaltung",
+          12,
+          95,
+          null
+        ],
+        [
+          "Abnahme",
+          2,
+          90,
+          null
+        ]
+      ],
+      "columns": {
+        "Leistung": {
+          "width": 32
+        },
+        "Menge": {
+          "type": "integer",
+          "width": 13
+        },
+        "Einzelpreis": {
+          "type": "currency",
+          "width": 19
+        },
+        "Betrag": {
+          "type": "currency",
+          "width": 19,
+          "formula": "ROUND([Menge]*[Einzelpreis],2)",
+          "total": "sum"
+        }
+      },
+      "total_label": "Netto",
+      "sections": [
+        {
+          "range": "B1:E2",
+          "text": "Angebot   /   AG-026",
+          "role": "title"
+        },
+        {
+          "range": "B3:C3",
+          "text": "Studio Beispiel   ·   Berlin",
+          "role": "note"
+        },
+        {
+          "range": "D3:E3",
+          "text": "17.12.2026",
+          "role": "note"
+        },
+        {
+          "range": "B5:E5",
+          "text": "Musterfirma GmbH   /   Gestaltung der Webseite",
+          "role": "section"
+        },
+        {
+          "range": "B13:C13",
+          "text": "Konditionen",
+          "role": "section"
+        },
+        {
+          "range": "B14:C15",
+          "text": "Gültig bis 31.01.2027\nReferenz AG-026",
+          "role": "note"
+        },
+        {
+          "range": "B18:E18",
+          "text": "Muster mit Beispieldaten   ·   Beträge in EUR",
+          "role": "note"
+        }
+      ],
+      "tables": [
+        {
+          "start": "D13",
+          "table_name": "Abrechnung",
+          "headers": [
+            "Posten",
+            "Summe"
+          ],
+          "rows": [
+            [
+              "Netto",
+              {
+                "formula": "E11"
+              }
+            ],
+            [
+              "MwSt. 19 %",
+              {
+                "formula": "ROUND(E14*19%,2)"
+              }
+            ],
+            [
+              "Gesamt",
+              {
+                "formula": "E14+E15"
+              }
+            ]
+          ],
+          "columns": {
+            "Summe": {
+              "type": "currency",
+              "width": 19
+            }
+          }
+        }
+      ],
+      "styles": [
+        {
+          "range": "D3",
+          "align": "right",
+          "bold": true,
+          "color": "9A5414"
+        },
+        {
+          "range": "D16:E16",
+          "fill": "9A5414",
+          "color": "FFFFFF",
+          "bold": true,
+          "font_size": 12
+        },
+        {
+          "range": "B18",
+          "italic": true,
+          "color": "52606C",
+          "border": "bottom"
+        }
+      ]
+    }
+  ]
+}

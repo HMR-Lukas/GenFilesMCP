@@ -36,4 +36,4 @@ py-modules = ["server"]
 include = ["src", "tools", "utils"]
 
 [tool.setuptools.package-data]
-src = ["*.md"]
+src = ["*.md", "excel_examples/*.json"]

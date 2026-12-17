@@ -43,6 +43,18 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.is_error)
         self.upload.assert_not_called()
 
+    async def test_excel_example_discovery(self):
+        assets = (await self.client.call_tool("list_design_assets", {"excel_example": "project"})).data
+        self.assertEqual(set(assets["excel_examples"]), {"budget", "invoice", "project", "quote"})
+        body = assets["excel_example"]
+        self.assertEqual(body["layout"]["preset"], "project")
+        src = await self.render("excel", **{k: body[k] for k in ("layout", "sheets")})
+        ws = load_workbook(src).active
+        self.assertEqual(ws.tables["Aufgaben"].ref, "B5:F10")
+        self.assertIn("B1:F2", ws.merged_cells)
+        invalid = await self.client.call_tool("list_design_assets", {"excel_example": "../server"}, raise_on_error=False)
+        self.assertTrue(invalid.is_error)
+
     async def test_invalid_session(self):
         self.identity.return_value = None
         for headers in ({}, {"authorization": "Bearer expired"}):

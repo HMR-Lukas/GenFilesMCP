@@ -78,7 +78,7 @@ This example produces two editable amounts of €14.70 and €17.00 and a filter
 }
 ```
 
-Use null in calculated columns. A bracketed header selects a value on the current row. A1 references use the exact row given for every generated formula. A title moves the first data row to row 3. Quote sheet names containing spaces with single quotes and double any apostrophe inside the name.
+Use null in calculated columns. A bracketed header selects a value on the current row. A1 references use the exact row given for every generated formula. A title at A1 moves the first data row to row 3. Quote sheet names containing spaces with single quotes and double any apostrophe inside the name.
 
 Expressions support parentheses, comparisons, text in double quotes, concatenation with `&`, arithmetic with `+ - * / %`, `ROUND(value, digits)`, `IF(B2>0,A2/B2,0)`, `IFERROR(A2/$B$2,0)` and `SUM`, `COUNT`, `AVERAGE`, `MIN` or `MAX` over one reference or rectangle. Use English function names, commas and decimal points. Only references to data or totals within this workbook are allowed. Each expression is limited to 400 characters and 80 tokens. A workbook can have up to 25,000 formula cells and 500,000 referenced cells in user expressions, counting repetitions.
 
@@ -116,12 +116,52 @@ Set `layout.preset` to one of the following options.
 | modern | Teal header with alternating rows and filters |
 | finance | Compact navy header with alternating rows and filters |
 | minimal | Light header with gridlines hidden |
+| [quote](../src/excel_examples/quote.json) | Navy and amber offer with services and totals |
+| [invoice](../src/excel_examples/invoice.json) | Teal invoice with a separate breakdown |
+| [budget](../src/excel_examples/budget.json) | Planned and actual costs with reversed traffic lights |
+| [project](../src/excel_examples/project.json) | Milestones with a status dropdown and progress indicators |
 
 For a reusable design, copy [Coffee.excel.json](../designs/templates/Coffee.excel.json) and save it under a new name ending in `.excel.json`. Use the [shared or personal library](design-library.md). Call `list_design_assets` for `excel_presets`, `excel_templates` and `font_families`. A personal file takes precedence over a shared file with the same name.
 
 The JSON file contains layout fields only. An explicit setting on the request overrides the saved value. Remaining defaults come from the selected preset. Supported fields include `font_name`, `heading_font`, `font_size` (8–28 points), `max_width` (12–100), `gridlines`, `auto_filter`, and six-digit RGB values for `header_color`, `header_text_color`, `stripe_color` and `text_color`. The heading font defaults to the body family. Templates apply to every sheet. They contain no workbook data or references to other templates.
 
 Custom TTF, OTF and Google Fonts use the same library as Word. XLSX references the family by name. Install it on the computer opening the file for the same appearance. PDF export uses the families available on the server for the current account. A missing font may be substituted.
+
+## Arrange tables and style cells
+
+The four linked examples are complete request bodies with synthetic data. Call `list_design_assets` with `{"excel_example":"budget"}` and adapt the returned `excel_example` before calling `generate_excel`. Replace all sample content including dates, tax rates, names, notes and amounts. Adjust ranges when changing row counts. Choosing only `layout.preset` applies the design without adding sample content.
+
+Use `accent_color` and an ordered list of up to six `chart_colors` in a saved `.excel.json` corporate design or directly in `layout`. The accent controls section borders and the second chart color. Explicit palette entries take priority.
+
+```json
+{
+  "file_name": "Review",
+  "layout": {"preset": "budget", "accent_color": "0C766D"},
+  "sheets": [{
+    "name": "Sales",
+    "start": "B4",
+    "table_name": "Transactions",
+    "headers": ["Item", "Net"],
+    "rows": [["Tea", 5], ["Coffee", 8]],
+    "tables": [{
+      "start": "E4",
+      "table_name": "Summary",
+      "headers": ["Metric", "Value"],
+      "rows": [["Net", {"formula": "SUM(C5:C6)"}]]
+    }],
+    "sections": [{"range": "B1:F2", "role": "title", "text": "Sales review"}],
+    "styles": [{"range": "F5", "bold": true, "fill": "D3EFE9", "border": "bottom"}],
+    "rules": [{"range": "C5:C6", "operator": "lessThan", "thresholds": [6], "fill": "FFEED6"}]
+  }]
+}
+```
+
+- A table starts at `start`, default A1. Its optional title occupies the first row. Add up to 15 native tables in `tables`, each with a unique `table_name`, its own start, headers, rows and optional column settings. Excel shares row heights and column widths across a sheet. The largest requested size wins. Each native table has its own filters. Automatic worksheet filters are disabled on multi-table sheets.
+- Formulas resolve bracketed headers within their own table. Use worksheet coordinates for other tables. Keep each referenced rectangle inside a single data or totals area. Dashboard metrics and charts use the primary table. Existing multi-table files support fixed cell edits. Appending still requires a single eligible table at the bottom of its worksheet.
+- Place up to 50 literal `sections` outside tables. Roles are `title`, `section` and `note`. A rectangle merges into a single label. Overlaps with other sections, titles, data or totals are rejected.
+- Apply up to 100 `styles` in order. Use `font_name`, `font_size`, `bold`, `italic`, `color`, `fill`, `align`, `wrap`, `border` (all or bottom) and `border_color`. Style the top left cell of merged ranges. Column types control number formats.
+- Add up to 50 `rules` using `lessThan`, `lessThanOrEqual`, `greaterThan`, `greaterThanOrEqual`, `equal`, `notEqual` or `between` with numeric `thresholds` and optional `fill` and `color`. Use two increasing thresholds for `between`, `arrows` or `traffic_lights`. Set `reverse` for lower-is-better icon sets. Percent thresholds use fractions.
+- Stay within A1:IV10003 and 100,000 cells across the workbook, counting gaps from A1. Styles and rules must fit the occupied rectangle and cover at most 200,000 cells per sheet counting repetitions.
 
 ## Read an upload
 

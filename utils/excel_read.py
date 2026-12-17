@@ -296,10 +296,13 @@ def verify_excel(source, specs, formulas=None):
     """Compare every generated cell with the input before publishing either format."""
     check_office(source, "xlsx")
     formulas = formulas or {}
-    if any(s.table_name for s in specs):
+    if any(s.table_name or s.tables or s.sections for s in specs):
         overview = inspect_excel(source)["sheets"]
         for spec, info in zip(specs, overview, strict=True):
-            expected = [{"name": spec.table_name, "range": spec.table_ref}] if spec.table_name else []
+            expected = [{"name": b.table_name, "range": b.table_ref} for b in spec.blocks if b.table_name]
+            merges = {s.range.upper() for s in spec.sections if s.bounds[:2] != s.bounds[2:]}
+            if not merges.issubset(info["merged_ranges"]):
+                raise ExcelError(f"Missing merged section in {spec.name}.")
             if info["tables"] != expected:
                 raise ExcelError(f"Unexpected Excel table in {spec.name}.")
     book = load_workbook(source, read_only=True, keep_links=False)
@@ -308,39 +311,43 @@ def verify_excel(source, specs, formulas=None):
             raise ExcelError("Worksheet names changed during export.")
         for spec in specs:
             ws = book[spec.name]
-            if (ws.max_row, ws.max_column) != (spec.header_row + len(spec.rows) + spec.has_totals, len(spec.headers)):
+            if (ws.max_row, ws.max_column) != spec.dimensions:
                 raise ExcelError(f"Unexpected dimensions in {spec.name}.")
-            rows = iter(ws.rows)
-            if spec.title:
-                title = next(rows)[0]
-                if title.data_type != "s" or title.value != spec.title:
-                    raise ExcelError(f"Export mismatch at {spec.name}!A1.")
-            requested = [spec.headers, *spec.rows]
-            if spec.has_totals:
-                requested.append(spec.total_row)
-            for row, (expected, actual) in enumerate(zip(requested, rows, strict=True), spec.header_row):
-                is_total = row > spec.header_row + len(spec.rows)
-                for col, (value, cell) in enumerate(zip(expected, actual, strict=True), 1):
-                    address = f"{get_column_letter(col)}{row}"
-                    formula = formulas.get((spec.name, address))
-                    setting = spec.columns.get(spec.headers[col-1]) if row > spec.header_row else None
-                    if setting and setting.type != "general" and (not is_total or formula):
-                        code = "#,##0" if is_total and setting.total == "count" else setting.format_code
-                        if cell.number_format != code:
-                            raise ExcelError(f"Format mismatch at {spec.name}!{address}.")
-                    if formula:
-                        if cell.data_type != "f" or cell.value != formula:
-                            raise ExcelError(f"Formula mismatch at {spec.name}!{address}.")
-                        continue
-                    kind = "s" if isinstance(value, str) else "b" if isinstance(value, bool) else "n"
-                    same = cell.value == value
-                    if not is_total and setting and setting.type == "date" and value is not None:
-                        kind = "d"
-                        same = cell.value == datetime.fromisoformat(value)
-                    if type(value) is float and type(cell.value) in (float, int):
-                        same = isclose(cell.value, value, rel_tol=1e-15)
-                    if cell.data_type != kind or not same:
-                        raise ExcelError(f"Export mismatch at {spec.name}!{get_column_letter(col)}{row}.")
+            rows = list(ws.rows)
+            labels = [(b.top, b.first_col, b.title) for b in spec.blocks if b.title]
+            labels.extend((s.bounds[1], s.bounds[0], s.text) for s in spec.sections)
+            for row, col, text in labels:
+                cell = rows[row-1][col-1]
+                if cell.data_type != "s" or cell.value != text:
+                    raise ExcelError(f"Export mismatch at {spec.name}!{get_column_letter(col)}{row}.")
+            for block in spec.blocks:
+                requested = [block.headers, *block.rows]
+                if block.has_totals:
+                    requested.append(block.total_row)
+                for row, expected in enumerate(requested, block.header_row):
+                    actual = rows[row-1][block.first_col-1:block.max_column]
+                    is_total = row > block.header_row + len(block.rows)
+                    for col, (value, cell) in enumerate(zip(expected, actual, strict=True), block.first_col):
+                        address = f"{get_column_letter(col)}{row}"
+                        formula = formulas.get((spec.name, address))
+                        setting = block.columns.get(block.headers[col-block.first_col]) if row > block.header_row else None
+                        if setting and setting.type != "general" and (not is_total or formula):
+                            code = "#,##0" if is_total and setting.total == "count" else setting.format_code
+                            if cell.number_format != code:
+                                raise ExcelError(f"Format mismatch at {spec.name}!{address}.")
+                        if formula:
+                            if cell.data_type != "f" or cell.value != formula:
+                                raise ExcelError(f"Formula mismatch at {spec.name}!{address}.")
+                            continue
+                        kind = "s" if isinstance(value, str) else "b" if isinstance(value, bool) else "n"
+                        same = cell.value == value
+                        if not is_total and setting and setting.type == "date" and value is not None:
+                            kind = "d"
+                            same = cell.value == datetime.fromisoformat(value)
+                        if type(value) is float and type(cell.value) in (float, int):
+                            same = isclose(cell.value, value, rel_tol=1e-15)
+                        if cell.data_type != kind or not same:
+                            raise ExcelError(f"Export mismatch at {spec.name}!{get_column_letter(col)}{row}.")
     finally:
         book.close()
         source.seek(0)

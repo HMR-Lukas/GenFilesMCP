@@ -33,7 +33,8 @@ TOKEN = re.compile(
 
 
 class Expression:
-    def __init__(self, source, sheets, spec, row, budget):
+    def __init__(self, source, sheets, spec, row, budget, block=None):
+        self.block = block or spec
         self.spec, self.row, self.sheets = spec, row, sheets
         self.dependencies = set()
         self.budget = budget
@@ -71,9 +72,9 @@ class Expression:
         prefix = ""
         if kind == "column":
             name = token[1:-1]
-            if not hasattr(target, "headers") or target.headers.count(name) != 1:
+            if not hasattr(self.block, "headers") or self.block.headers.count(name) != 1:
                 raise ExcelError(f"Unknown or ambiguous column [{name}]. Use one exact header.")
-            address = get_column_letter(target.headers.index(name)+1) + str(self.row)
+            address = get_column_letter(self.block.headers.index(name)+self.block.first_col) + str(self.row)
         else:
             name, sep, address = token.rpartition("!")
             if sep:
@@ -87,9 +88,11 @@ class Expression:
         if ":" in address and not allow_range:
             raise ExcelError("Use a range inside an aggregation or lookup function.")
         x, y, right, bottom = range_boundaries(address)
-        if not (x <= right <= target.max_column and target.header_row < y <= bottom <= target.max_row):
-            raise ExcelError(f"Reference {address} outside worksheet data. Use {target.name}!A{target.header_row+1}"
-                             f":{get_column_letter(target.max_column)}{target.max_row}.")
+        blocks = getattr(target, "blocks", (target,))
+        if not any(getattr(block, "first_col", 1) <= x <= right <= block.max_column
+                   and block.header_row < y <= bottom <= block.max_row for block in blocks):
+            raise ExcelError(f"Reference {target.name}!{address} outside worksheet data. "
+                             "Select data or totals within one table.")
         self.budget[0] -= (right-x+1)*(bottom-y+1)
         if self.budget[0] < 0:
             raise ExcelError("Formula references exceed the workbook budget.")
@@ -125,10 +128,10 @@ class Expression:
                 if not self.tokens or self.tokens[-1][0] != "column" or pos:
                     raise ExcelError("Use RUNNING_SUM([Column]) in a generated data row.")
                 name = self.tokens.pop()[1][1:-1]
-                if not hasattr(self.spec, "headers") or self.spec.headers.count(name) != 1:
+                if not hasattr(self.block, "headers") or self.block.headers.count(name) != 1:
                     raise ExcelError("Choose a unique source column for RUNNING_SUM.")
-                col = get_column_letter(self.spec.headers.index(name)+1)
-                ref = f"${col}${self.spec.header_row+1}:{col}{self.row}"
+                col = get_column_letter(self.block.headers.index(name)+self.block.first_col)
+                ref = f"${col}${self.block.header_row+1}:{col}{self.row}"
                 args.append(self.reference("ref", ref, True))
             elif self.range_arg(function, pos):
                 if not self.tokens or self.tokens[-1][0] not in ("ref", "column"):
@@ -235,29 +238,30 @@ def compile_formulas(specs):
     formulas, graph = {}, {}
     budget = [500_000]
     for spec in specs:
-        first = spec.header_row + 1
-        last = first + len(spec.rows) - 1
-        for col, header in enumerate(spec.headers, 1):
-            setting = spec.columns.get(header)
-            letter = get_column_letter(col)
-            for row, values in enumerate(spec.rows, first):
-                value = values[col-1]
-                source = value.formula if isinstance(value, FormulaCell) else setting.formula if setting else None
-                if source is None:
-                    continue
-                if len(formulas) >= 25000:
-                    raise ExcelError("Workbook exceeds 25000 calculated cells.")
-                key = spec.name, f"{letter}{row}"
-                try:
-                    expr = Expression(source, sheets, spec, row, budget)
-                    formulas[key] = expr.compile()
-                    graph[key] = expr.dependencies
-                except ExcelError as exc:
-                    raise ExcelError(f"{spec.name}!{key[1]}: {exc}") from exc
-            if setting and setting.total:
-                key = spec.name, f"{letter}{last+1}"
-                formulas[key] = f"=SUBTOTAL({TOTALS[setting.total]},{letter}{first}:{letter}{last})"
-                graph[key] = {(spec.name, f"{letter}{r}") for r in range(first, last+1)}
+        for block in spec.blocks:
+            first = block.header_row + 1
+            last = first + len(block.rows) - 1
+            for col, header in enumerate(block.headers, 1):
+                setting = block.columns.get(header)
+                letter = get_column_letter(block.first_col+col-1)
+                for row, values in enumerate(block.rows, first):
+                    value = values[col-1]
+                    source = value.formula if isinstance(value, FormulaCell) else setting.formula if setting else None
+                    if source is None:
+                        continue
+                    if len(formulas) >= 25000:
+                        raise ExcelError("Workbook exceeds 25000 calculated cells.")
+                    key = spec.name, f"{letter}{row}"
+                    try:
+                        expr = Expression(source, sheets, spec, row, budget, block)
+                        formulas[key] = expr.compile()
+                        graph[key] = expr.dependencies
+                    except ExcelError as exc:
+                        raise ExcelError(f"{spec.name}!{key[1]}: {exc}") from exc
+                if setting and setting.total:
+                    key = spec.name, f"{letter}{last+1}"
+                    formulas[key] = f"=SUBTOTAL({TOTALS[setting.total]},{letter}{first}:{letter}{last})"
+                    graph[key] = {(spec.name, f"{letter}{r}") for r in range(first, last+1)}
     if len(formulas) > 25000:
         raise ExcelError("Workbook exceeds 25000 calculated cells.")
     check_cycles(graph)

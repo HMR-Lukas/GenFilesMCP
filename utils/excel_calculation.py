@@ -94,16 +94,18 @@ def with_calculated_values(source, specs, formulas, design, dashboard=None):
                         raise ExcelError(f"Unexpected formula at {name}!{key[1]}.")
                     _store_result(cell, results[key])
                     row, col = coordinate_to_tuple(key[1])
-                    header = spec.headers[col-1]
-                    setting = spec.columns.get(header, general)
+                    block = next(b for b in spec.blocks if b.first_col <= col <= b.max_column
+                                 and b.header_row < row <= b.max_row)
+                    header = block.headers[col-block.first_col]
+                    setting = block.columns.get(header, general)
                     value = results[key]
-                    if (name, header) in numeric_sources and type(value) not in (int, float):
+                    if block is spec and (name, header) in numeric_sources and type(value) not in (int, float):
                         raise ExcelError(f"Dashboard requires a numeric result at {name}!{key[1]}.")
                     if ((setting.type == "text" and not isinstance(value, str)) or
                             (setting.type not in ("general", "text") and type(value) not in (int, float))):
                         raise ExcelError(f"Result at {name}!{key[1]} does not fit {setting.type}. Use a general column.")
                     if not setting.width:
-                        if setting.total == "count" and row > spec.header_row + len(spec.rows):
+                        if setting.total == "count" and row > block.header_row + len(block.rows):
                             display = f"{value:,}"
                         elif setting.type == "integer":
                             display = f"{value:,.0f}"

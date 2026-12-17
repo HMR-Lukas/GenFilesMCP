@@ -1,7 +1,8 @@
 # Native libraries
-from json import dumps
+from importlib import resources
+from json import dumps, loads
 from os import getenv
-from typing import Annotated
+from typing import Annotated, Literal, get_args
 from pydantic import Field
 
 # Third-party libraries
@@ -92,10 +93,19 @@ if MCP_TRANSPORT == "streamable-http":
         return get_chat_context(OWUI_URL, get_http_headers())
 
 
+ExcelExample = Literal["quote", "invoice", "budget", "project"]
+
+
 @mcp.tool(name="list_design_assets", title="List templates and fonts")
-def list_design_assets() -> dict:
-    """List Word designs, excel_templates, excel_presets and available font_families."""
-    return list_assets(session_owner(build_request_context(), OWUI_URL))
+def list_design_assets(excel_example: ExcelExample | None = None) -> dict:
+    """List designs, fonts and Excel examples. Select excel_example to get a generate_excel body.
+    Replace sample data with the user's values and adjust ranges before generation."""
+    assets = list_assets(session_owner(build_request_context(), OWUI_URL))
+    assets["excel_examples"] = list(get_args(ExcelExample))
+    if excel_example:
+        path = resources.files("src").joinpath("excel_examples", excel_example + ".json")
+        assets["excel_example"] = loads(path.read_text(encoding="utf-8"))
+    return assets
 
 
 if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:

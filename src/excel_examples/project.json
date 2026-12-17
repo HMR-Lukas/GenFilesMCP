@@ -1,0 +1,127 @@
+{
+  "file_name": "Projektplan",
+  "layout": {
+    "preset": "project"
+  },
+  "quality_check": true,
+  "sheets": [
+    {
+      "name": "Projektplan",
+      "start": "B5",
+      "table_name": "Aufgaben",
+      "headers": [
+        "Arbeitspaket",
+        "Team",
+        "Fällig",
+        "Status",
+        "Fortschritt"
+      ],
+      "sections": [
+        {
+          "range": "B1:F2",
+          "text": "Projektplan   /   Website-Relaunch",
+          "role": "title"
+        },
+        {
+          "range": "B4:F4",
+          "text": "01   Meilensteine",
+          "role": "section"
+        },
+        {
+          "range": "B12:F12",
+          "text": "02   Nächster Termin",
+          "role": "section"
+        },
+        {
+          "range": "B13:F14",
+          "text": "15.01.2027   ·   Review mit Design und Entwicklung. Offene Punkte aus dem Nutzertest priorisieren.",
+          "role": "note"
+        }
+      ],
+      "columns": {
+        "Arbeitspaket": {
+          "width": 25
+        },
+        "Team": {
+          "width": 20
+        },
+        "Fällig": {
+          "type": "date",
+          "width": 18
+        },
+        "Status": {
+          "type": "text",
+          "width": 21,
+          "choices": [
+            "Geplant",
+            "In Arbeit",
+            "Erledigt"
+          ]
+        },
+        "Fortschritt": {
+          "type": "percent",
+          "width": 21,
+          "highlight": "data_bar"
+        }
+      },
+      "rows": [
+        [
+          "Konzept",
+          "Design",
+          "2027-01-05",
+          "Erledigt",
+          1
+        ],
+        [
+          "Prototyp",
+          "Design",
+          "2027-01-10",
+          "Erledigt",
+          1
+        ],
+        [
+          "Nutzertest",
+          "Research",
+          "2027-01-15",
+          "In Arbeit",
+          0.6
+        ],
+        [
+          "Umsetzung",
+          "Entwicklung",
+          "2027-01-22",
+          "In Arbeit",
+          0.35
+        ],
+        [
+          "Freigabe",
+          "Projektleitung",
+          "2027-01-25",
+          "Geplant",
+          0
+        ]
+      ],
+      "styles": [
+        {
+          "range": "B6:B10",
+          "bold": true
+        },
+        {
+          "range": "B13",
+          "color": "493877",
+          "italic": true
+        }
+      ],
+      "rules": [
+        {
+          "range": "F6:F10",
+          "operator": "traffic_lights",
+          "thresholds": [
+            0.25,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

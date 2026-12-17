@@ -1,0 +1,162 @@
+{
+  "file_name": "Finanzplanung",
+  "layout": {
+    "preset": "budget"
+  },
+  "quality_check": true,
+  "sheets": [
+    {
+      "name": "Finanzplanung",
+      "start": "B5",
+      "table_name": "Planung",
+      "headers": [
+        "Bereich",
+        "Budget",
+        "Ist",
+        "Rest",
+        "Verbrauch"
+      ],
+      "sections": [
+        {
+          "range": "B1:F2",
+          "text": "Finanzplanung   /   Q1 2027",
+          "role": "title"
+        },
+        {
+          "range": "B4:F4",
+          "text": "01   Kostenstellen   ·   Beträge in EUR",
+          "role": "section"
+        },
+        {
+          "range": "B13:F13",
+          "text": "02   Auswertung",
+          "role": "section"
+        },
+        {
+          "range": "B15:C16",
+          "text": "Negative Restbeträge zeigen Überschreitungen. Die Ampel wechselt bei 70 % auf Gelb und bei 90 % auf Rot.",
+          "role": "note"
+        }
+      ],
+      "columns": {
+        "Bereich": {
+          "width": 24
+        },
+        "Budget": {
+          "type": "currency",
+          "width": 19,
+          "total": "sum"
+        },
+        "Ist": {
+          "type": "currency",
+          "width": 19,
+          "total": "sum"
+        },
+        "Rest": {
+          "type": "currency",
+          "width": 19,
+          "formula": "[Budget]-[Ist]",
+          "total": "sum"
+        },
+        "Verbrauch": {
+          "type": "percent",
+          "width": 21,
+          "formula": "IFERROR([Ist]/[Budget],0)"
+        }
+      },
+      "total_label": "Gesamt",
+      "rows": [
+        [
+          "Personal",
+          36000,
+          28100,
+          null,
+          null
+        ],
+        [
+          "Büro",
+          6000,
+          4800,
+          null,
+          null
+        ],
+        [
+          "Marketing",
+          12000,
+          12900,
+          null,
+          null
+        ],
+        [
+          "Software",
+          8500,
+          6320,
+          null,
+          null
+        ],
+        [
+          "Reisen",
+          4000,
+          2200,
+          null,
+          null
+        ]
+      ],
+      "rules": [
+        {
+          "range": "E6:E10",
+          "operator": "lessThan",
+          "thresholds": [
+            0
+          ],
+          "fill": "FBE2DC",
+          "color": "952E23"
+        },
+        {
+          "range": "F6:F10",
+          "operator": "traffic_lights",
+          "reverse": true,
+          "thresholds": [
+            0.7,
+            0.9
+          ]
+        }
+      ],
+      "tables": [
+        {
+          "start": "D14",
+          "table_name": "Kennzahlen",
+          "headers": [
+            "Kennzahl",
+            "Wert"
+          ],
+          "rows": [
+            [
+              "Über Plan",
+              {
+                "formula": "COUNTIF(E6:E10,\"<0\")"
+              }
+            ],
+            [
+              "Im Plan",
+              {
+                "formula": "COUNTIF(E6:E10,\">=0\")"
+              }
+            ]
+          ]
+        }
+      ],
+      "styles": [
+        {
+          "range": "B11:F11",
+          "border": "bottom",
+          "bold": true
+        },
+        {
+          "range": "B15",
+          "italic": true
+        }
+      ]
+    }
+  ]
+}

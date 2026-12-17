@@ -3,7 +3,8 @@ from pydantic import Field, BaseModel, field_validator, model_validator, FiniteF
 from utils.word_design import WordLayout
 from utils.excel_design import ExcelLayout
 from utils.excel_columns import ExcelColumn, FormulaCell
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, coordinate_to_tuple
+from utils.excel_layout import Anchor, CellStyle, Highlight, Section
 import re
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
@@ -41,20 +42,28 @@ class GeneratePowerPointRequest(OfficeOutput, extra="forbid"):
     slides: list[Slide] = Field(min_length=1, max_length=100)
 
 
-class Sheet(BaseModel, extra="forbid"):
+class ExcelBlock(BaseModel, extra="forbid"):
+    start: Anchor = "A1"
     total_label: str | None = Field(None, min_length=1, max_length=100)
     title: str | None = Field(None, min_length=1, max_length=150)
     table_name: str | None = Field(None, pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,99}$",
                                    description="Set to create a native Excel table with filter buttons.")
     columns: dict[str, ExcelColumn] = Field(default_factory=dict, max_length=256,
                                             description="Optional settings keyed by exact header text.")
-    name: str = Field(min_length=1, max_length=31, pattern=r"^[^\\/*?:\[\]\x00-\x1f]+$")
     headers: list[CellText] = Field(min_length=1, max_length=256)
     rows: list[list[Cell]] = Field(max_length=10000)
 
     @property
+    def first_col(self):
+        return coordinate_to_tuple(self.start.upper())[1]
+
+    @property
+    def top(self):
+        return coordinate_to_tuple(self.start.upper())[0]
+
+    @property
     def header_row(self):
-        return 2 if self.title else 1
+        return self.top + bool(self.title)
 
     @property
     def max_row(self):
@@ -62,11 +71,11 @@ class Sheet(BaseModel, extra="forbid"):
 
     @property
     def max_column(self):
-        return len(self.headers)
+        return self.first_col + len(self.headers) - 1
 
     @property
     def data_ref(self):
-        return f"A{self.header_row}:{get_column_letter(len(self.headers))}{self.header_row + len(self.rows)}"
+        return f"{get_column_letter(self.first_col)}{self.header_row}:{get_column_letter(self.max_column)}{self.header_row + len(self.rows)}"
 
     @property
     def has_totals(self):
@@ -74,7 +83,7 @@ class Sheet(BaseModel, extra="forbid"):
 
     @property
     def table_ref(self):
-        return f"A{self.header_row}:{get_column_letter(len(self.headers))}{self.header_row + len(self.rows) + self.has_totals}"
+        return f"{get_column_letter(self.first_col)}{self.header_row}:{get_column_letter(self.max_column)}{self.header_row + len(self.rows) + self.has_totals}"
 
     @property
     def total_row(self):
@@ -85,12 +94,11 @@ class Sheet(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def check_rows(self):
-        if not self.name.strip() or self.name.startswith("'") or self.name.endswith("'"):
-            raise ValueError("Invalid worksheet name.")
+        label = getattr(self, "name", self.table_name)
+        if self.max_column > 256 or self.max_row > 10003:
+            raise ValueError("Place tables within A1:IV10003.")
         if any(len(row) != len(self.headers) for row in self.rows):
             raise ValueError("Each row must match the number of headers.")
-        if INVALID_XML.search(self.name):
-            raise ValueError("Invalid worksheet name.")
         if self.title and (not self.title.strip() or INVALID_XML.search(self.title)):
             raise ValueError("Invalid sheet title.")
         if self.table_name:
@@ -112,7 +120,7 @@ class Sheet(BaseModel, extra="forbid"):
             for col, value in enumerate(values, 1):
                 setting = self.columns.get(self.headers[col-1])
                 if row > self.header_row and setting and setting.formula and value is not None:
-                    raise ValueError(f"Use null in calculated column at {self.name}!{get_column_letter(col)}{row}.")
+                    raise ValueError(f"Use null in calculated column at {label}!{get_column_letter(self.first_col+col-1)}{row}.")
                 if isinstance(value, FormulaCell):
                     if setting and setting.choices:
                         raise ValueError("Dropdown cells cannot contain formulas.")
@@ -121,11 +129,55 @@ class Sheet(BaseModel, extra="forbid"):
                     try:
                         setting.convert(value)
                     except ValueError as exc:
-                        raise ValueError(f"{self.name}!{get_column_letter(col)}{row}: {exc}") from exc
+                        raise ValueError(f"{label}!{get_column_letter(self.first_col+col-1)}{row}: {exc}") from exc
                 if isinstance(value, str) and INVALID_XML.search(value):
-                    raise ValueError(f"Invalid XML character at {self.name}!{get_column_letter(col)}{row}.")
+                    raise ValueError(f"Invalid XML character at {label}!{get_column_letter(self.first_col+col-1)}{row}.")
                 if type(value) is int and abs(value) >= 10**15:
-                    raise ValueError(f"Use text for long integers at {self.name}!{get_column_letter(col)}{row}.")
+                    raise ValueError(f"Use text for long integers at {label}!{get_column_letter(self.first_col+col-1)}{row}.")
+        return self
+
+
+class ExtraTable(ExcelBlock):
+    start: Anchor
+    table_name: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,99}$")
+
+
+class Sheet(ExcelBlock):
+    name: str = Field(min_length=1, max_length=31, pattern=r"^[^\\/*?:\[\]\x00-\x1f]+$")
+    tables: list[ExtraTable] = Field(default_factory=list, max_length=15)
+    sections: list[Section] = Field(default_factory=list, max_length=50)
+    styles: list[CellStyle] = Field(default_factory=list, max_length=100)
+    rules: list[Highlight] = Field(default_factory=list, max_length=50)
+
+    @property
+    def blocks(self):
+        return (self, *self.tables)
+
+    @property
+    def dimensions(self):
+        return (max([b.max_row for b in self.blocks] + [s.bounds[3] for s in self.sections]),
+                max([b.max_column for b in self.blocks] + [s.bounds[2] for s in self.sections]))
+
+    @model_validator(mode="after")
+    def check_layout(self):
+        if not self.name.strip() or self.name.startswith("'") or self.name.endswith("'") or INVALID_XML.search(self.name):
+            raise ValueError("Invalid worksheet name.")
+        regions = [(b.first_col, b.top, b.max_column, b.max_row) for b in self.blocks]
+        regions.extend(s.bounds for s in self.sections)
+        for i, (a, b, c, d) in enumerate(regions):
+            if any(x <= c and y <= d and end >= a and stop >= b for x, y, end, stop in regions[:i]):
+                raise ValueError(f"Overlapping table or section at {self.name}!{get_column_letter(a)}{b}.")
+        rows, cols = self.dimensions
+        if rows*cols > 100000:
+            raise ValueError("Worksheet layout exceeds 100000 cells including gaps.")
+        cost = 0
+        for item in [*self.styles, *self.rules]:
+            a, b, c, d = item.bounds
+            if c > cols or d > rows:
+                raise ValueError(f"Range {item.range} exceeds the layout of {self.name}.")
+            cost += (c-a+1)*(d-b+1)
+        if cost > 200000:
+            raise ValueError("Reduce overlapping styles and conditional rules to 200000 cell applications.")
         return self
 
 
@@ -160,7 +212,7 @@ class GenerateExcelRequest(OfficeOutput, extra="forbid"):
     def check_workbook(self):
         if len({s.name.casefold() for s in self.sheets}) != len(self.sheets):
             raise ValueError("Worksheet names must be unique.")
-        tables = [s.table_name.casefold() for s in self.sheets if s.table_name]
+        tables = [b.table_name.casefold() for s in self.sheets for b in s.blocks if b.table_name]
         if len(set(tables)) != len(tables):
             raise ValueError("Table names must be unique across the workbook.")
         extra = 0
@@ -168,7 +220,7 @@ class GenerateExcelRequest(OfficeOutput, extra="forbid"):
             if len(self.sheets) == 32 or self.dashboard.name.casefold() in {s.name.casefold() for s in self.sheets}:
                 raise ValueError("Reserve a unique sheet name and one sheet slot for the dashboard.")
             extra = max(1, 3 * len(self.dashboard.metrics))
-        if sum((len(s.rows)+s.header_row+s.has_totals)*len(s.headers) for s in self.sheets) + extra > 100000:
+        if sum(rows*cols for rows, cols in (s.dimensions for s in self.sheets)) + extra > 100000:
             raise ValueError("A workbook can contain at most 100000 cells.")
         return self
 

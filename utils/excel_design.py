@@ -9,7 +9,7 @@ Family = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[^\x00-\x1
 
 
 class ExcelStyle(BaseModel, extra="forbid"):
-    preset: Literal["classic", "modern", "finance", "minimal"] = "classic"
+    preset: Literal["classic", "modern", "finance", "minimal", "quote", "invoice", "budget", "project"] = "classic"
     font_name: Family | None = None
     heading_font: Family | None = None
     font_size: int = Field(11, ge=8, le=28)
@@ -17,6 +17,8 @@ class ExcelStyle(BaseModel, extra="forbid"):
     header_text_color: Color = "FFFFFF"
     text_color: Color | None = None
     stripe_color: Color | None = None
+    accent_color: Color | None = None
+    chart_colors: list[Color] | None = Field(None, min_length=1, max_length=6)
     gridlines: bool | None = None
     auto_filter: bool | None = None
     max_width: int = Field(60, ge=12, le=100)
@@ -28,6 +30,14 @@ class ExcelLayout(ExcelStyle):
 
 
 PRESETS = {
+    "quote": dict(header_color="19384B", accent_color="C77D29", stripe_color="F9F3E9",
+                  text_color="233B48", auto_filter=False),
+    "invoice": dict(header_color="113F48", accent_color="138370", stripe_color="E7F5F2",
+                    text_color="153D44", auto_filter=False),
+    "budget": dict(header_color="222F55", accent_color="4665AB", stripe_color="EAF0FB",
+                   text_color="1D2D4D", font_size=10),
+    "project": dict(header_color="382C59", accent_color="7F60B4", stripe_color="F2EFFA",
+                    text_color="302647", font_size=10),
     "classic": dict(header_color="185D61", gridlines=True, auto_filter=False),
     "modern": dict(header_color="164956", stripe_color="E7F5F2", text_color="173C45"),
     "finance": dict(header_color="193456", stripe_color="EFF4FA", text_color="172B42", font_size=10),
