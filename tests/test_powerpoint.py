@@ -43,6 +43,16 @@ class PowerPointTests(unittest.TestCase):
         text = slide.placeholders[1]
         self.assertLessEqual(text.left + text.width, pic.left)
 
+    def test_layout_and_notes(self):
+        deck = Presentation(self.render({"title": "Plan", "subtitle": "April", "notes": "Intern"},
+                                        {"title": "Ziele", "bullets": ["A", "B"]}))
+        self.assertEqual(deck.slides[0].placeholders[1].text, "April")
+        self.assertEqual(deck.slides[0].notes_slide.notes_text_frame.text, "Intern")
+        self.assertEqual(deck.slides[1].placeholders[1].text, "A\nB")
+        self.assertFalse(deck.slides[1].has_notes_slide)
+        with self.assertRaises(ValidationError):
+            self.render({"title": "A", "subtitle": "B", "bullets": ["C"]})
+
     def test_public_image(self):
         url = "https://example.org/a.jpg"
         with patch.object(tool, "download_web_image", return_value=image("JPEG")) as download:

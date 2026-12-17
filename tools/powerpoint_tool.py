@@ -3,7 +3,9 @@ from json import dumps
 
 from PIL import Image, ImageOps
 from pptx import Presentation
-from pptx.enum.text import PP_ALIGN
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Cm, Inches, Pt
 
 from utils.authorization import _get_bearer_token
@@ -11,6 +13,46 @@ from utils.download_file import download_file
 from utils.file_limits import MAX_DOWNLOAD, check_image
 from utils.office_export import publish_office
 from utils.web_image import download_web_image
+
+INK = RGBColor.from_string("102D40")
+TEAL = RGBColor.from_string("49D5BD")
+WHITE = RGBColor.from_string("FFFFFF")
+
+
+def _text(shape, text, bounds, size, color, bold=False):
+    shape.left, shape.top, shape.width, shape.height = map(Inches, bounds)
+    frame = shape.text_frame
+    frame.word_wrap = True
+    frame.vertical_anchor = MSO_ANCHOR.TOP
+    frame.text = text
+    for p in frame.paragraphs:
+        p.alignment = PP_ALIGN.LEFT
+        p.font.name = "Calibri"
+        p.font.size = Pt(size)
+        p.font.bold = bold
+        p.font.color.rgb = color
+
+
+def _style_slide(slide, spec, cover):
+    background = slide.background.fill
+    background.solid()
+    background.fore_color.rgb = INK if cover else WHITE
+    bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.7), Inches(1.9 if cover else 0.3),
+                                 Inches(1.05), Inches(0.07))
+    bar.fill.solid()
+    bar.fill.fore_color.rgb = TEAL
+    bar.line.fill.background()
+    if cover:
+        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 46, WHITE, True)
+        _text(slide.placeholders[1], spec.subtitle, (0.6, 4.3, 12.13, 1.7), 24, TEAL)
+    else:
+        _text(slide.shapes.title, spec.title, (0.6, 0.45, 12.13, 1.2),
+              32 if len(spec.title) < 50 else 26, INK, True)
+        if spec.bullets:
+            _text(slide.placeholders[1], "\n".join(spec.bullets),
+                  (0.6, 1.7, 6 if spec.image else 12.13, 5.3), 22, INK)
+    if spec.notes:
+        slide.notes_slide.notes_text_frame.text = spec.notes
 
 
 def _load_image(spec, request, url):
@@ -61,14 +103,8 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
     for number, spec in enumerate(slides, 1):
         layout = 1 if spec.bullets else 5 if spec.image else 0
         slide = deck.slides.add_slide(deck.slide_layouts[layout])
-        for shape in slide.placeholders:
-            shape.width = deck.slide_width - 2 * shape.left
-        slide.shapes.title.text = spec.title
-        if spec.bullets:
-            slide.placeholders[1].text = "\n".join(spec.bullets)
+        _style_slide(slide, spec, layout == 0)
         if spec.image:
-            if spec.bullets:
-                slide.placeholders[1].width = Inches(6)
             key = (spec.image.id, spec.image.url)
             try:
                 if key not in cache:

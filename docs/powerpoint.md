@@ -25,6 +25,8 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 
 ## Bilder mit generate_powerpoint
 
+Eine Folie mit `title` und optionalem `subtitle` dient als dunkle Titelfolie. Inhaltsfolien haben einen hellen Hintergrund. `notes` speichert Referentennotizen auf jeder Folie. Sie sind in der PPTX für Empfänger lesbar.
+
 Beispiel für `body`. Die ID durch die tatsächliche Upload-ID aus dem Chat ersetzen.
 
 ```json
