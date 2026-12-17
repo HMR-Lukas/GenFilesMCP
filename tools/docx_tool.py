@@ -210,7 +210,7 @@ def review_docx(file_id, file_name, review_comments, request, URL, ENABLE_CREATE
     except Exception as e:
         return dumps({"error": {"message": str(e)}}, indent=4, ensure_ascii=False)
 
-def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original", *, layout=None, include_cover=None, quality_check=False):
+def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name, request, URL, ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format="original", *, layout=None, include_cover=None, quality_check=False, repair_layout=True):
     """
     Generate a Word document from metadata and a list of sections.
 
@@ -240,8 +240,12 @@ def generate_word_from_template(doc_metadata, columns_body, doc_dict, file_name,
         from utils.document_builder import build_docx_from_dict
         buffer = build_docx_from_dict(doc_full, buffer, request, URL)
         
+        options = {}
+        if quality_check and repair_layout:
+            from utils.word_repair import repair_plan
+            options["word_repair"] = repair_plan(buffer, doc_full)
         return publish_office(buffer, "docx", file_name, request, URL,
-                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format, quality_check)
+                              ENABLE_CREATE_KNOWLEDGE, knowledge_name, output_format, quality_check, **options)
 
     except Exception as e:
         logger.error("=> An unknown error occurred during DOCX document generation.")

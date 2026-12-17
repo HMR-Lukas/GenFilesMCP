@@ -47,6 +47,19 @@ def recalculate_generated_excel(source):
         _conversion.release()
 
 
+def _pdf_filter(extension):
+    # Keep searchable text, document structure and full-resolution images.
+    module = {"docx": "writer", "xlsx": "calc", "pptx": "impress"}[extension]
+    settings = {
+        "UseTaggedPDF": {"type": "boolean", "value": "true"},
+        "ExportBookmarks": {"type": "boolean", "value": "true"},
+        "EmbedStandardFonts": {"type": "boolean", "value": "true"},
+        "ReduceImageResolution": {"type": "boolean", "value": "false"},
+        "Quality": {"type": "long", "value": "95"},
+    }
+    return f"pdf:{module}_pdf_Export:" + json.dumps(settings, separators=(",", ":"))
+
+
 def _convert(source, extension, user_id, target="pdf"):
     binary = shutil.which("libreoffice") or shutil.which("soffice")
     if not binary:
@@ -63,7 +76,7 @@ def _convert(source, extension, user_id, target="pdf"):
         try:
             subprocess.run(
                 command + [f"-env:UserInstallation={(root / 'profile').as_uri()}",
-                 "--headless", "--norestore", "--convert-to", target,
+                 "--headless", "--norestore", "--convert-to", _pdf_filter(extension) if target == "pdf" else target,
                  "--outdir", str(destination), str(document)],
                 check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 env=env,
@@ -85,7 +98,7 @@ def _convert(source, extension, user_id, target="pdf"):
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
                    output_format="original", quality_check=False, *, checked=None, optimize_excel=False,
-                   template_check=None, pptx_repair=None):
+                   template_check=None, pptx_repair=None, word_repair=None):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -108,6 +121,11 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
                 report, preview = inspect_pdf(pdf, source, extension, page_content=words)
                 source, (pdf, results["quality"], preview) = verified_copy(
                     source, (pdf, report, preview), owner, words, pptx_repair)
+            elif extension == "docx" and word_repair:
+                from utils.word_repair import verified_copy
+                report, preview = inspect_pdf(pdf, source, extension, word_bounds=word_repair["bounds"])
+                source, (pdf, results["quality"], preview) = verified_copy(
+                    source, (pdf, report, preview), owner, word_repair)
             else:
                 results["quality"], preview = inspect_pdf(pdf, source, extension)
         except Exception as exc:

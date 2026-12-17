@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import unicodedata
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
 from time import monotonic
@@ -46,7 +47,15 @@ def _run(root, deadline, program, *args):
     return path.read_bytes()
 
 
-def _preview(run, directory, pages, single, *, raster_end=None):
+def _logical_word(text):
+    # Poppler's bounding-box output gives RTL words in visual order.
+    if text and unicodedata.bidirectional(text[0]) in ("R", "AL") and all(
+            unicodedata.bidirectional(c) in ("R", "AL", "NSM") for c in text):
+        return text[::-1]
+    return text
+
+
+def _preview(run, directory, pages, single, *, raster_end=None, word_bounds=None, fills=None):
     size = 1600 if single else 440 if len(pages) > 6 else 600
     start, end = (1, raster_end) if raster_end else (pages[0], pages[-1])
     run("pdftoppm", "-png", "-scale-to", size, "-f", start, "-l", end, "input.pdf", "page")
@@ -60,6 +69,13 @@ def _preview(run, directory, pages, single, *, raster_end=None):
                 raise ValueError("Preview exceeds size limit.")
             if image.convert("L").getextrema()[0] >= 250:
                 blank.append(number)
+            if word_bounds and fills is not None:
+                # Read visible ink, including diagrams and photos, excluding running bands.
+                start_y, end_y = word_bounds
+                body = image.convert("L").crop((0, int(start_y * image.height), image.width,
+                                                int(end_y * image.height)))
+                ink = body.point(lambda value: 255 if value < 230 else 0).getbbox()
+                fills.append(round(100 * ink[3] / body.height) if ink else 0)
             if number in pages:
                 files.append(image.convert("RGB"))
     output = BytesIO()
@@ -96,7 +112,7 @@ def _sheet_outline(run, end):
         return {}
 
 
-def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_content=None):
+def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_content=None, word_bounds=None):
     if len(pdf.getbuffer()) > MAX_DOWNLOAD or not pdf.getvalue().startswith(b"%PDF-"):
         raise ValueError("Provide a valid PDF up to 32 MiB.")
     if source is not None:
@@ -121,7 +137,7 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
                 raise ValueError(f"Choose a page from 1 to {count}.")
             pages = [preview_page] if preview_page else list(range(1, min(count, 6)+1))
             end = min(MAX_PAGES, count)
-            xml = run("pdftotext", "-bbox-layout", "-l", end, "input.pdf", "-")
+            xml = run("pdftotext", "-enc", "UTF-8", "-bbox-layout", "-l", end, "input.pdf", "-")
             root_xml = etree.fromstring(xml, parser=etree.XMLParser(no_network=True, resolve_entities=False))
             rendered = []
             slide_boxes = []
@@ -134,7 +150,7 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
                     x, y, right, bottom = (float(word.get(k)) for k in ("xMin", "yMin", "xMax", "yMax"))
                     if min(x, y, width-right, height-bottom) < 1:
                         edges.append(number)
-                    words.append((word.text or "", x, y))
+                    words.append((_logical_word(word.text or ""), x, y))
                     if extension == "pptx":
                         boxes.append((word.text or "", x, y, right, bottom))
                 rendered.append(words)
@@ -164,7 +180,14 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
             if edges:
                 report["warnings"].append({"code": "text_near_page_edge", "pages": sorted(set(edges))})
             raster_end = end if (excel or extension == "pptx") and preview_page is None else None
-            preview, blank = _preview(run, root, pages, preview_page is not None, raster_end=raster_end)
+            if word_bounds and 1 < count <= 12 and preview_page is None:
+                raster_end = count
+                report["body_fill_percent"] = []
+            preview, blank = _preview(run, root, pages, preview_page is not None, raster_end=raster_end,
+                                      word_bounds=word_bounds, fills=report.get("body_fill_percent"))
+            broken = [i for i, words in enumerate(rendered, 1) if any("\ufffd" in text for text, _, _ in words)]
+            if broken:
+                report["warnings"].append({"code": "replacement_characters", "pages": broken})
             if excel or extension == "pptx":
                 report["rasterized_pages"] = list(range(1, end+1)) if raster_end else pages
             if blank:

@@ -14,6 +14,11 @@ RUN apt-get update && apt-get install -y \
     --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
+# Glyph coverage for complex scripts, CJK, symbols and monochrome emoji.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-noto-core fonts-noto-cjk fonts-symbola \
+    && fc-cache -f && rm -rf /var/lib/apt/lists/*
+
 # Validate downloaded fonts before exposing them to fontconfig or LibreOffice.
 RUN apt-get update && apt-get install -y --no-install-recommends opentype-sanitizer python3-seccomp poppler-utils \
     && rm -rf /var/lib/apt/lists/*

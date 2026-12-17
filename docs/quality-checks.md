@@ -4,6 +4,16 @@ Ask Open WebUI to check a file and show its page preview. The optional check add
 
 > Create a coffee menu with a three-column table of 35 items, repeated headers and prices in euros. Return DOCX and PDF, check the exported result and show the page preview. Mention any font substitutions or rows that need review.
 
+## Word pagination
+
+For new reports generated with `generate_word_structured`, set `quality_check=true`. The default `repair_layout=true` permits one additional render. Set `repair_layout=false` for inspection alone.
+
+For eligible documents of 2 to 12 pages, `body_fill_percent` records how far visible content reaches down each text area, excluding the top and bottom margins. A last page at or below 25% or an earlier page below 60% triggers a trial. It may reduce automatic paragraph spacing, table cell spacing or large automatically sized inline pictures. Font sizes and the text stay unchanged.
+
+The server checks the trial PDF against its Word source and compares the results with the first render. It keeps the original when the page balance fails to improve, warnings appear or content checks regress. When a trial is considered, `quality.layout_adjustment` records its outcome. Both download links and the preview use the same selected revision.
+
+This pass skips uploaded documents, templates, explicit page breaks, separate covers, watermarks, multiple sections, columns and tables of contents. It does not repair arbitrary coordinates or guarantee that another Word renderer will paginate identically.
+
 ## During generation or export
 
 Set `quality_check` to `true` inside `body` for `generate_word_structured`, `generate_excel`, `generate_powerpoint`, `edit_powerpoint` or `edit_docx`. For `export_pdf`, pass it alongside `file_id` and `file_name`. The default is off.

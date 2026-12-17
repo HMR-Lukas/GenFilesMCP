@@ -119,3 +119,7 @@ The Word, Excel and PowerPoint generators accept `output_format`. Set it alongsi
 For an existing file, attach it to a saved chat and ask “Convert the attached presentation to PDF without changing the slides.” The model can use [chat_context](installation.md#chat-attachments-over-mcp) to find the upload, then call `export_pdf` with its `file_id` and full `file_name`, including the extension. The original stays in place. Password-protected and macro-enabled files are unsupported.
 
 The Docker image includes LibreOffice. Outside Docker, install LibreOffice with Writer, Calc and Impress and put `libreoffice` or `soffice` on the server PATH. Rendering uses the server's installed fonts and worksheet print settings. Layout may differ from Microsoft Office. Allow PDF uploads in Open WebUI if you restrict file extensions.
+
+The Docker exporter uses tagged PDF output with bookmarks, original image resolution and high-quality JPEG compression. It includes Noto fonts for CJK and complex scripts and Symbola for symbols and some monochrome emoji. These fallback fonts can change line breaks. PDF inspection extracts UTF-8 text and flags replacement characters. Check the preview as well, since extractable text alone does not guarantee visible glyphs. Color emoji and every possible script or font combination are not guaranteed.
+
+For new Word reports, [automatic pagination checks](quality-checks.md#word-pagination) can reduce excess whitespace before the files are uploaded.

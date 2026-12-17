@@ -299,7 +299,8 @@ def generate_word_structured(
             ENABLE_CREATE_KNOWLEDGE,
             KNOWLEDGE_COLLECTION_NAME,
             body.output_format,
-            layout=body.layout, include_cover=body.include_cover, quality_check=body.quality_check
+            layout=body.layout, include_cover=body.include_cover, quality_check=body.quality_check,
+            repair_layout=body.repair_layout
         )
     except Exception as e:
         logger.error(f"Error generating Word document: {e}")

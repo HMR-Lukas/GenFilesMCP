@@ -301,6 +301,7 @@ class GenerateMarkdownRequest(BaseModel, extra="forbid"):
 
 
 class DocxBodyElements(OfficeOutput, extra='forbid'):
+    repair_layout: bool = Field(True, description="With quality_check, try a verified pagination improvement for new report documents.")
     include_cover: bool | None = Field(None, description="False suppresses all cover metadata. True creates a separate cover. Omit for legacy metadata behavior.")
     document_cover: Cover | None = Field(default_factory=Cover, description="Optional. Omit unless a cover or title block is requested.")
     layout: WordLayout = Field(default_factory=lambda: WordLayout(preset="report"), description="Optional page, typography, branding, header/footer and contents settings.")
