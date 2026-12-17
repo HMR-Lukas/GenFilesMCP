@@ -8,6 +8,7 @@ With Docker Compose, put files in these folders next to `docker-compose.yml`.
 | --- | --- | --- |
 | [designs/templates](../designs/templates/) | Word design references (.docx) or layout settings (.json) | Exact filename in `layout.template_name` |
 | [designs/templates](../designs/templates/) | [Excel designs](excel.md) ending in .excel.json | Exact filename from `excel_templates` in `layout.template_name` |
+| [designs/templates](../designs/templates/) | [PowerPoint masters and layouts](powerpoint.md) from .pptx or .potx | Exact filename from `powerpoint_templates` in `layout.template_name` |
 | [designs/fonts](../designs/fonts/) | TrueType (.ttf) or OpenType (.otf) | Internal family name in `layout.font_name` or `layout.heading_font` |
 
 To keep designs outside the checkout, set `GENFILES_DESIGN_DIR` to an absolute host directory containing `templates` and `fonts`. For example, on Windows use `GENFILES_DESIGN_DIR=C:/GenFiles/designs`. Apply configuration changes with `docker compose up -d --build` using your usual Compose files.
@@ -34,7 +35,9 @@ Use the asset_id from personal.files with delete_design_asset to preview a singl
 
 ### Download security
 
-The downloader accepts only the Google Fonts CSS endpoint and versioned TTF paths on fonts.gstatic.com. Direct TLS connections verify hostnames and require a chain to a bundled [Google Trust Services](https://pki.goog/repository/) root matching an approved SHA-256 fingerprint. Redirects, proxy settings and additional local trust roots are ignored. TLS inspection or a change of trust anchors can block downloads. Review new fingerprints before updating the allowlist. Use a trusted local font if direct access is unavailable.
+For PowerPoint, use a trusted public HTTPS direct link as `template_url` with a plain `file_name` ending in .pptx or .potx. The server validates public addresses at each redirect and sends no Open WebUI credentials to the site. The personal library stores the original file including sample slides and notes. For one-time use, supply the URL in the generator's layout instead.
+
+The font downloader accepts only the Google Fonts CSS endpoint and versioned TTF paths on fonts.gstatic.com. Direct TLS connections verify hostnames and require a chain to a bundled [Google Trust Services](https://pki.goog/repository/) root matching an approved SHA-256 fingerprint. Redirects, proxy settings and additional local trust roots are ignored. TLS inspection or a change of trust anchors can block downloads. Review new fingerprints before updating the allowlist. Use a trusted local font if direct access is unavailable.
 
 The Docker image runs OpenType Sanitizer on new font uploads and downloads before checking their family with fontconfig. Existing library files and administrator-provided shared fonts are outside that check. Only use trusted files. On non-Docker installations, install `opentype-sanitizer` and `fontconfig` for these operations.
 

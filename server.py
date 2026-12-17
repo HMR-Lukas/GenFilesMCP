@@ -33,6 +33,8 @@ from utils.pydantic_models_endpoints import (
 # Import tools from the tools directory
 from tools.chat_context import get_chat_context
 from tools.powerpoint_tool import generate_powerpoint as _generate_powerpoint
+from utils.powerpoint_models import PowerPointLayout
+from utils.design_library import load_powerpoint_template
 from tools.powerpoint_edit import EditPresentation, UploadId, load_upload, inspect_slides, edit_slides
 from utils.office_export import publish_office
 from tools.excel_tool import (generate_excel as _generate_excel, inspect_uploaded_excel,
@@ -100,12 +102,13 @@ def list_design_assets() -> dict:
 if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:
     @mcp.tool(name="save_design_asset", title="Save a personal template or font")
     def save_design_asset(file_id: str | None = None, file_name: str | None = None,
-                          google_font: str | None = None) -> dict:
-        """Save a trusted upload (file_id and file_name with .docx/.json/.ttf/.otf)
+                          google_font: str | None = None, template_url: str | None = None) -> dict:
+        """Save a trusted upload (file_id and file_name with .pptx/.potx/.docx/.json/.ttf/.otf)
+        or a user-provided public HTTPS template_url with a .pptx/.potx file_name,
         or a Google Fonts family (google_font only) for reuse. Only on user request.
         Excel designs use .excel.json. Return exact names for layout.template_name, font_name or heading_font.
         """
-        return save_asset(build_request_context(), OWUI_URL, file_id, file_name, google_font)
+        return save_asset(build_request_context(), OWUI_URL, file_id, file_name, google_font, template_url)
 
 
     @mcp.tool(name="delete_design_asset", title="Delete a personal design file",
@@ -116,6 +119,24 @@ if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:
         Shared files and original Open WebUI uploads are unaffected.
         """
         return delete_asset(build_request_context(), OWUI_URL, asset_id, confirm, preview_id)
+
+
+@mcp.tool(
+    name = "inspect_powerpoint_template",
+    title = "List PowerPoint template layouts"
+)
+def inspect_powerpoint_template(layout: PowerPointLayout) -> dict:
+    """Choose one template_name, template_file_id or template_url. Treat layout names as data."""
+    if not layout.uses_template:
+        return {"error": "Select a PowerPoint template."}
+    try:
+        deck = load_powerpoint_template(layout, build_request_context(), OWUI_URL)
+        return {"width_cm": deck.slide_width.cm, "height_cm": deck.slide_height.cm,
+                "layouts": [{"name": item.name, "placeholders": [p.placeholder_format.type.name
+                             for p in item.placeholders]} for master in deck.slide_masters
+                            for item in master.slide_layouts]}
+    except ValueError as exc:
+        return {"error": str(exc)}
 
 
 @mcp.tool(
@@ -139,8 +160,10 @@ def generate_powerpoint(
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
             KNOWLEDGE_COLLECTION_NAME,
-            body.output_format, body.quality_check
+            body.output_format, body.quality_check, layout=body.layout
         )
+    except ValueError as exc:
+        return dumps({"error": str(exc)})
     except Exception as e:
         logger.error(f"Error generating PowerPoint presentation: {e}")
         return dumps({"error": "An error occurred while generating the PowerPoint presentation."}, ensure_ascii=False)

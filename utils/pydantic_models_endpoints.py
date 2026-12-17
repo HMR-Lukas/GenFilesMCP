@@ -7,7 +7,7 @@ from openpyxl.utils import get_column_letter
 import re
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
-from utils.powerpoint_models import Slide
+from utils.powerpoint_models import PowerPointLayout, Slide
 from utils.pydantic_models_arguments import (
     Cover,
     ELEMENT_FIELDS,
@@ -36,6 +36,7 @@ INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]
 
 
 class GeneratePowerPointRequest(OfficeOutput, extra="forbid"):
+    layout: PowerPointLayout = Field(default_factory=PowerPointLayout)
     file_name: FileName
     slides: list[Slide] = Field(min_length=1, max_length=100)
 

@@ -11,6 +11,30 @@ class SlideImage(Image, extra="forbid"):
 
 
 Label = Annotated[str, Field(min_length=1, max_length=60)]
+Color = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{6}$")]
+
+
+class PowerPointLayout(BaseModel, extra="forbid"):
+    template_name: str | None = Field(None, min_length=1, max_length=100)
+    template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$")
+    template_url: str | None = Field(None, pattern=r"^https://", max_length=4096)
+    font_name: Label | None = None
+    accent_color: Color | None = None
+    text_color: Color | None = None
+    background_color: Color | None = None
+    logo: SlideImage | None = None
+
+    @property
+    def uses_template(self):
+        return bool(self.template_name or self.template_file_id or self.template_url)
+
+    @model_validator(mode="after")
+    def check_source(self):
+        if sum(bool(s) for s in (self.template_name, self.template_file_id, self.template_url)) > 1:
+            raise ValueError("Choose one PowerPoint template source.")
+        if self.logo and self.logo.caption:
+            raise ValueError("Use alt_text instead of a caption for a logo.")
+        return self
 
 
 class SlideTable(BaseModel, extra="forbid"):
@@ -44,6 +68,7 @@ class SlideChart(BaseModel, extra="forbid"):
 
 
 class Slide(BaseModel, extra="forbid"):
+    layout_name: str | None = Field(None, min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
     bullets: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
     image: SlideImage | None = None

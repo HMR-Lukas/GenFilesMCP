@@ -14,6 +14,8 @@ from secrets import token_urlsafe
 from time import monotonic
 from utils.request_guard import current_owner
 from utils.file_limits import check_office
+from utils.powerpoint_template import open_template
+from utils.web_image import download_web_template
 
 from docx import Document
 import requests
@@ -31,7 +33,8 @@ QUOTA = int(os.getenv("DESIGN_QUOTA_MIB", "128")) * 1024**2
 _LOCK = RLock()
 _PREVIEWS = {}
 LIMIT = 16 * 1024 * 1024
-TEMPLATES = {".docx", ".json"}
+POWERPOINT = {".pptx", ".potx"}
+TEMPLATES = {".docx", ".json"} | POWERPOINT
 FONTS = {".ttf", ".otf"}
 
 
@@ -68,7 +71,7 @@ def font_environment(work, owner):
 
 def _name(name):
     if not re.fullmatch(r"[\w(][\w .()@+-]{0,99}", name) or Path(name).suffix.lower() not in TEMPLATES | FONTS:
-        raise ValueError("Use a plain .docx, .json, .ttf or .otf filename up to 100 characters.")
+        raise ValueError("Use a plain .docx, .pptx, .potx, .json, .ttf or .otf filename up to 100 characters.")
     return name
 
 
@@ -114,7 +117,9 @@ def list_assets(owner):
     fonts = _fonts(owner)
     names = {p.name for p in _templates(owner)}
     excel = {n for n in names if n.lower().endswith(".excel.json")}
-    result = {"presets": list(PRESETS), "templates": sorted(names - excel),
+    powerpoint = {n for n in names if Path(n).suffix.lower() in POWERPOINT}
+    result = {"presets": list(PRESETS), "templates": sorted(names - excel - powerpoint),
+              "powerpoint_templates": sorted(powerpoint),
               "excel_presets": list(EXCEL_PRESETS), "excel_templates": sorted(excel),
               "font_families": sorted({v["family"] for v in fonts.values()}), "personal_storage": bool(owner)}
     result["shared_templates"] = [p.name for p in _templates(None)]
@@ -197,6 +202,23 @@ def load_excel_design(layout, request, url):
     return resolve_excel(layout, template)
 
 
+def load_powerpoint_template(layout, request, url):
+    if layout.template_url:
+        data = download_web_template(layout.template_url, LIMIT).getvalue()
+    elif layout.template_file_id:
+        data = _fetch(f"{url.rstrip('/')}/api/v1/files/{layout.template_file_id}/content",
+                      headers={"Authorization": _get_bearer_token(request)})
+    else:
+        name = _name(layout.template_name)
+        path = next((p for p in _templates(session_owner(request, url)) if p.name == name), None)
+        if not path or path.suffix.lower() not in POWERPOINT:
+            raise ValueError("Choose a filename from powerpoint_templates.")
+        if path.stat().st_size > LIMIT:
+            raise ValueError("Template exceeds 16 MiB.")
+        data = path.read_bytes()
+    return open_template(data)
+
+
 def load_design(options, request, url):
     layout = WordLayout.model_validate(options or {})
     if not layout.template_name:
@@ -206,6 +228,8 @@ def load_design(options, request, url):
     name = _name(layout.template_name)
     if name.lower().endswith(".excel.json"):
         raise ValueError("Excel designs cannot be used for Word.")
+    if Path(name).suffix.lower() in POWERPOINT:
+        raise ValueError("PowerPoint designs cannot be used for Word.")
     owner = session_owner(request, url)
     path = next((p for p in _templates(owner) if p.name == name), None)
     if not path:
@@ -233,6 +257,9 @@ def _fetch(url, *, headers=None, params=None, limit=LIMIT):
 
 
 def _validate_template(data, suffix):
+    if suffix in POWERPOINT:
+        open_template(data)
+        return
     if suffix == ".json":
         _settings(data)
         return
@@ -259,11 +286,15 @@ def _font_family(path):
     return family.splitlines()[0]
 
 
-def save_asset(request, url, file_id=None, file_name=None, google_font=None):
+def save_asset(request, url, file_id=None, file_name=None, google_font=None, template_url=None):
     owner = session_owner(request, url)
     if not owner:
         raise ValueError("Personal storage requires a verified Open WebUI user session.")
-    if google_font and not (file_id or file_name):
+    if template_url:
+        if file_id or google_font or not file_name or Path(_name(file_name)).suffix.lower() not in POWERPOINT:
+            raise ValueError("Use template_url with only a .pptx or .potx file_name.")
+        files = {file_name: download_web_template(template_url, LIMIT).getvalue()}
+    elif google_font and not (file_id or file_name):
         files = google_files(google_font.strip())
     elif not google_font and file_name and re.fullmatch(r"[\w-]+", file_id or ""):
         name = _name(file_name)

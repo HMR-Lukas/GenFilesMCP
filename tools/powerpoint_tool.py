@@ -12,6 +12,9 @@ from pptx.util import Cm, Inches, Pt
 
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
+from utils.design_library import load_powerpoint_template
+from utils.powerpoint_models import PowerPointLayout
+from utils.powerpoint_template import template_slide
 from utils.file_limits import MAX_DOWNLOAD, check_image
 from utils.office_export import publish_office
 from utils.web_image import download_web_image
@@ -21,7 +24,7 @@ TEAL = RGBColor.from_string("49D5BD")
 WHITE = RGBColor.from_string("FFFFFF")
 
 
-def _text(shape, text, bounds, size, color, bold=False):
+def _text(shape, text, bounds, size, color, font, bold=False):
     shape.left, shape.top, shape.width, shape.height = map(Inches, bounds)
     frame = shape.text_frame
     frame.word_wrap = True
@@ -29,60 +32,65 @@ def _text(shape, text, bounds, size, color, bold=False):
     frame.text = text
     for p in frame.paragraphs:
         p.alignment = PP_ALIGN.LEFT
-        p.font.name = "Calibri"
+        p.font.name = font or "Calibri"
         p.font.size = Pt(size)
         p.font.bold = bold
         p.font.color.rgb = color
 
 
-def _style_slide(slide, spec, cover):
+def _style_slide(slide, spec, cover, style):
+    ink = RGBColor.from_string(style.text_color.upper()) if style.text_color else INK
+    accent = RGBColor.from_string(style.accent_color.upper()) if style.accent_color else TEAL
+    paper = RGBColor.from_string(style.background_color.upper()) if style.background_color else WHITE
     background = slide.background.fill
     background.solid()
-    background.fore_color.rgb = INK if cover else WHITE
+    background.fore_color.rgb = ink if cover else paper
     bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0.7), Inches(1.9 if cover else 0.3),
                                  Inches(1.05), Inches(0.07))
     bar.fill.solid()
-    bar.fill.fore_color.rgb = TEAL
+    bar.fill.fore_color.rgb = accent
     bar.line.fill.background()
     if cover:
-        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 46, WHITE, True)
-        _text(slide.placeholders[1], spec.subtitle, (0.6, 4.3, 12.13, 1.7), 24, TEAL)
+        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 46, paper, style.font_name, True)
+        _text(slide.placeholders[1], spec.subtitle, (0.6, 4.3, 12.13, 1.7), 24, accent, style.font_name)
     else:
         _text(slide.shapes.title, spec.title, (0.6, 0.45, 12.13, 1.2),
-              32 if len(spec.title) < 50 else 26, INK, True)
+              32 if len(spec.title) < 50 else 26, ink, style.font_name, True)
         if spec.bullets:
             _text(slide.placeholders[1], "\n".join(spec.bullets),
-                  (0.6, 1.7, 6 if spec.image else 12.13, 5.3), 22, INK)
-    if spec.notes:
-        slide.notes_slide.notes_text_frame.text = spec.notes
+                  (0.6, 1.7, 6 if spec.image else 12.13, 5.3), 22, ink, style.font_name)
 
 
-def _add_table(slide, spec):
+def _add_table(slide, spec, bounds, style):
     rows = [spec.headers, *spec.rows]
-    table = slide.shapes.add_table(len(rows), len(spec.headers), Inches(0.7), Inches(1.7),
-                                   Inches(11.93), Inches(min(5.2, 0.72 * len(rows)))).table
+    x, y, w, h = bounds
+    table = slide.shapes.add_table(len(rows), len(spec.headers), x, y, w, min(h, Inches(0.72 * len(rows)))).table
     for i, row in enumerate(rows):
         for j, value in enumerate(row):
             cell = table.cell(i, j)
-            cell.fill.solid()
-            cell.fill.fore_color.rgb = INK if not i else WHITE if i % 2 else RGBColor.from_string("E6F3F4")
+            if not style.uses_template or style.accent_color:
+                cell.fill.solid()
+                header = RGBColor.from_string(style.accent_color.upper()) if style.accent_color else INK
+                cell.fill.fore_color.rgb = header if not i else WHITE if i % 2 else RGBColor.from_string("E6F3F4")
             cell.text = str(value) if isinstance(value, str) else format(value, ".15g")
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             for p in cell.text_frame.paragraphs:
                 p.font.size = Pt(16)
                 p.font.bold = not i
-                p.font.color.rgb = WHITE if not i else INK
+                if style.font_name:
+                    p.font.name = style.font_name
+                if not style.uses_template or style.accent_color:
+                    p.font.color.rgb = WHITE if not i else INK
 
 
-def _add_chart(slide, spec):
+def _add_chart(slide, spec, bounds):
     kinds = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
              "line": XL_CHART_TYPE.LINE_MARKERS}
     data = CategoryChartData()
     data.categories = spec.categories
     for series in spec.series:
         data.add_series(series.name, series.values)
-    chart = slide.shapes.add_chart(kinds[spec.kind], Inches(0.7), Inches(1.7),
-                                   Inches(11.93), Inches(5.2), data).chart
+    chart = slide.shapes.add_chart(kinds[spec.kind], *bounds, data).chart
     chart.has_legend = True
     chart.legend.position = XL_LEGEND_POSITION.BOTTOM
     chart.legend.include_in_layout = False
@@ -105,12 +113,13 @@ def _load_image(spec, request, url):
         return stream, source.size
 
 
-def _add_image(slide, spec, data, split):
+def _add_image(slide, spec, data, bounds):
     stream, (width, height) = data
-    left = Inches(6.9 if split else 0.6)
-    available = Inches(5.83 if split else 12.13)
-    top = Inches(1.7)
-    space = Inches(4.65 if spec.caption else 5.25)
+    left, top, available, space = bounds
+    if spec.caption:
+        space -= Inches(0.65)
+    if min(available, space) <= 0:
+        raise ValueError("Choose a larger content placeholder.")
     limit = min(available, Cm(spec.width_cm)) if spec.width_cm else available
     scale = min(limit / width, space / height)
     w, h = max(1, round(width * scale)), max(1, round(height * scale))
@@ -128,29 +137,52 @@ def _add_image(slide, spec, data, split):
             paragraph.font.size = Pt(13)
 
 
-def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name, output_format="original", quality_check=False):
-    deck = Presentation()
-    deck.slide_width = Inches(13.333)
+def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
+                        output_format="original", quality_check=False, layout=None):
+    style = layout or PowerPointLayout()
+    if style.uses_template:
+        deck = load_powerpoint_template(style, request, url)
+    else:
+        if any(s.layout_name for s in slides):
+            raise ValueError("layout_name requires a template.")
+        deck = Presentation()
+        deck.slide_width = Inches(13.333)
     cache = {}
     total = 0
     for number, spec in enumerate(slides, 1):
-        layout = 1 if spec.bullets else 5 if spec.image or spec.table or spec.chart else 0
-        slide = deck.slides.add_slide(deck.slide_layouts[layout])
-        _style_slide(slide, spec, layout == 0)
+        cover = not (spec.bullets or spec.image or spec.table or spec.chart)
+        if style.uses_template:
+            slide, bounds = template_slide(deck, spec, cover, style)
+            if style.background_color:
+                slide.background.fill.solid()
+                slide.background.fill.fore_color.rgb = RGBColor.from_string(style.background_color.upper())
+        else:
+            index = 0 if cover else 1 if spec.bullets else 5
+            slide = deck.slides.add_slide(deck.slide_layouts[index])
+            _style_slide(slide, spec, cover, style)
+            bounds = (Inches(0.7), Inches(1.7), Inches(11.93), Inches(5.2))
+            if spec.image and spec.bullets:
+                bounds = (Inches(6.9), Inches(1.7), Inches(5.83), Inches(5.25))
+        if spec.notes:
+            slide.notes_slide.notes_text_frame.text = spec.notes
         if spec.table:
-            _add_table(slide, spec.table)
+            _add_table(slide, spec.table, bounds, style)
         if spec.chart:
-            _add_chart(slide, spec.chart)
-        if spec.image:
-            key = (spec.image.id, spec.image.url)
+            _add_chart(slide, spec.chart, bounds)
+        w, h = deck.slide_width, deck.slide_height
+        logo_bounds = (w * 84 // 100, h * 93 // 100, w * 13 // 100, h // 18)
+        for image, area in ((spec.image, bounds), (style.logo, logo_bounds)):
+            if not image:
+                continue
+            key = (image.id, image.url)
             try:
                 if key not in cache:
-                    data = _load_image(spec.image, request, url)
+                    data = _load_image(image, request, url)
                     total += len(data[0].getbuffer())
                     if total > MAX_DOWNLOAD:
                         raise ValueError("Embedded images exceed 32 MiB.")
                     cache[key] = data
-                _add_image(slide, spec.image, cache[key], bool(spec.bullets))
+                _add_image(slide, image, cache[key], area)
             except (ValueError, OSError, SyntaxError) as error:
                 reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
                 return dumps({"error": f"Slide {number} image: {reason}"})

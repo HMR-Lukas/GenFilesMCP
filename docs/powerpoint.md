@@ -22,6 +22,42 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 3. **Daten** – Native Tabellen und Diagramme erzeugen und nach erneutem Öffnen auf Werte und Bearbeitbarkeit prüfen.
 4. **Bestandsdateien** – Folien und Objekte mit IDs auslesen, Text gezielt in einer Kopie ändern, unveränderte Folien und Master prüfen.
 5. **Qualität** – Risiken für Überlauf und Überschneidungen lokalisieren, Grenzfälle und Gesamtintegration testen.
+6. **Design und Vorlagen** – PPTX und POTX aus dem Chat, der Bibliothek oder von öffentlichen HTTPS-Adressen verwenden. Folienmaster, Seitenformat und Layouts beibehalten.
+
+## Phase 6 – Eigene Vorlagen
+
+Für `generate_powerpoint` genau eine Quelle in `body.layout` wählen. Ohne Vorlage bleibt das Standarddesign aktiv.
+
+| Quelle | Feld | Verwendung |
+|---|---|---|
+| Anhang im Chat | `template_file_id` | ID aus `chat_context.files[].id` |
+| Öffentlicher Direktdownload | `template_url` | HTTPS, Port 443, maximal drei Weiterleitungen. Bei Anmeldung oder Downloadseiten die Datei selbst herunterladen und hochladen. |
+| [Designbibliothek](design-library.md) | `template_name` | Exakter Dateiname aus `list_design_assets.powerpoint_templates` |
+
+Für die dauerhafte Nutzung in weiteren Chats auf ausdrücklichen Wunsch `save_design_asset` mit `file_name` und entweder `file_id` oder `template_url` aufrufen. Persönliche Vorlagen gehören zum angemeldeten Konto. Die Bibliothek speichert die vollständige Originaldatei. Pro Vorlage gilt ein Limit von 16 MiB. Gemeinsame Vorlagen können in `designs/templates` liegen.
+
+`inspect_powerpoint_template` erhält `layout` direkt und liefert Seitenformat, Layoutnamen und Platzhalter. Für jede Folie ist `layout_name` optional. Bei gleichen Namen gilt der erste Treffer. Ohne Auswahl sucht der Generator automatisch ein Titel- oder Inhaltslayout.
+
+```json
+{
+  "file_name": "Projektbericht",
+  "layout": {"template_name": "Firma.potx"},
+  "slides": [
+    {"title": "Projektbericht", "subtitle": "April"},
+    {"title": "Meilensteine", "bullets": ["Pilot abgeschlossen", "Rollout im Mai"]}
+  ],
+  "output_format": "both",
+  "quality_check": true
+}
+```
+
+Die Ausgabe übernimmt Master, Layoutgrafiken, Format und Design. Musterfolien und ihre Notizen entfallen. Liegt das Design ausschließlich in frei platzierten Objekten auf Musterfolien, bleiben diese nur bei einer Bearbeitung mit `edit_powerpoint` erhalten. Nur vertrauenswürdige Vorlagen ohne Makros, ActiveX, OLE oder extern verknüpfte Medien verwenden. Die Vorlage kann eigene Schriften erfordern.
+
+Optionale Felder in `layout` sind `font_name`, `text_color`, `accent_color`, `background_color` (Farben mit sechs Hexziffern ohne #) und `logo` mit Bild-ID oder URL. Das Logo erscheint unten rechts auf jeder Folie. Bei eigenen Fußzeilen die Vorschau auf Überschneidungen prüfen.
+
+### Testprompt für Open WebUI
+
+> Lade die Vorlage https://raw.githubusercontent.com/scanny/python-pptx/master/src/pptx/templates/default.pptx und speichere sie als Testvorlage.pptx in meiner persönlichen Designbibliothek. Liste ihre Layouts auf. Verwende dann die gespeicherte Vorlage für eine Präsentation über ein Fahrradprojekt mit Titelfolie, drei Meilensteinen und einem Säulendiagramm für April, Mai und Juni mit 10, 15 und 20 Ausleihen. Behalte das 4:3-Format bei. Gib PPTX, PDF und die Qualitätsvorschau aus.
 
 ## Qualitätsprüfung
 
