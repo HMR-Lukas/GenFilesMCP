@@ -12,7 +12,7 @@ from openpyxl.styles.numbers import is_date_format
 from openpyxl.utils.datetime import MAC_EPOCH, WINDOWS_EPOCH, to_excel
 from openpyxl.utils import get_column_letter, coordinate_to_tuple
 
-from utils.excel_calculation import _results
+from utils.excel_calculation import _results, _store_result
 from utils.excel_columns import FormulaCell
 from utils.excel_formulas import Expression, check_cycles
 from utils.excel_read import (ExcelError, _bounds, _formats, _links, _record, _relationship_id,
@@ -240,7 +240,7 @@ def _write(cell, value):
     if isinstance(value, FormulaCell):
         text = value.formula.strip().removeprefix("=").strip()
         if not text or text.startswith("="):
-            raise ExcelError("Expected one numeric expression.")
+            raise ExcelError("Expected one Excel expression.")
         etree.SubElement(cell, NS+"f").text = text
     elif isinstance(value, str):
         if INVALID_XML.search(value):
@@ -258,7 +258,7 @@ def _write(cell, value):
         etree.SubElement(cell, NS+"v").text = str(value)
 
 
-def recalculate(package):
+def recalculate(package, targets):
     """Build a clean calculation workbook containing only validated expressions and literal cells."""
     formulas, graph = {}, {}
     budget = [500_000]
@@ -273,12 +273,15 @@ def recalculate(package):
                 expr = Expression(f.text, package.sheets, sheet, coordinate_to_tuple(addr)[0], budget)
                 formulas[name, addr] = expr.compile()
                 graph[name, addr] = expr.dependencies
+                if (name, addr) in targets:
+                    f.text = formulas[name, addr][1:]
             except ExcelError as exc:
                 raise ExcelError(f"{name}!{addr}: {exc}") from exc
     if not formulas:
         return
     check_cycles(graph)
     mirror = Workbook()
+    mirror.epoch = MAC_EPOCH if package.date1904 else WINDOWS_EPOCH
     mirror.remove(mirror.active)
     for name, sheet in package.sheets.items():
         ws = mirror.create_sheet(name)
@@ -305,13 +308,10 @@ def recalculate(package):
     for (name, addr), value in results.items():
         sheet = package.sheets[name]
         cell = sheet.cells[addr]
-        if _value(cell, package.strings) != ("number", value):
+        kind = "boolean" if isinstance(value, bool) else "text" if isinstance(value, str) else "number"
+        if _value(cell, package.strings) != (kind, value):
             sheet.dirty = True
-            cell.set("t", "n")
-            node = cell.find(NS+"v")
-            if node is None:
-                node = etree.SubElement(cell, NS+"v")
-            node.text = str(value)
+            _store_result(cell, value)
 
 
 def _differences(left, right):
@@ -360,7 +360,7 @@ def edit_copy(source, changes, append_rows=None):
     if append_rows:
         from utils.excel_table import expand_table
         expansion = expand_table(package, append_rows, targets)
-    recalculate(package)
+    recalculate(package, targets)
     output = package.save()
     saved = Package(output)
     if next(_differences(package, saved), None) is not None:

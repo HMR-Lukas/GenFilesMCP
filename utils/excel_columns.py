@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class FormulaCell(BaseModel, extra="forbid"):
-    formula: str = Field(min_length=1, max_length=400, description="Numeric expression, e.g. [Quantity]*[Price] or SUM(A2:A5).")
+    formula: str = Field(min_length=1, max_length=400, description="Local Excel expression, e.g. SUMIF(A2:A5,10,B2:B5) or YEAR(A2).")
 
 
 class ExcelColumn(BaseModel, extra="forbid"):
@@ -15,7 +15,7 @@ class ExcelColumn(BaseModel, extra="forbid"):
     choices: list[str] | None = Field(None, min_length=1, max_length=50,
                                      description="Literal text options for a dropdown.")
     formula: str | None = Field(None, min_length=1, max_length=400,
-                                description="Numeric expression for all rows, e.g. ROUND([Qty]*[Price],2). Supply null in the rows.")
+                                description="Formula for all rows, e.g. ROUND([Qty]*[Price],2) or RUNNING_SUM([Amount]). Supply null in rows.")
     total: Literal["sum", "average", "min", "max", "count"] | None = None
     type: Literal["general", "text", "integer", "number", "currency", "percent", "date"] = "general"
     currency: Literal["EUR", "USD", "GBP", "CHF"] | None = None
@@ -33,8 +33,8 @@ class ExcelColumn(BaseModel, extra="forbid"):
             if (len(",".join(self.choices)) > 253 or len(set(self.choices)) != len(self.choices)
                     or any(not item.strip() or re.search(r'[,;"\x00-\x1f\ufffe\uffff]', item) for item in self.choices)):
                 raise ValueError("Use unique short dropdown labels without commas, semicolons or quotes.")
-        if self.type in ("text", "date") and (self.formula or self.total):
-            raise ValueError("Formulas and totals require numeric or general columns.")
+        if self.type in ("text", "date") and self.total:
+            raise ValueError("Totals require numeric or general columns.")
         if self.currency and self.type != "currency":
             raise ValueError("Only currency columns accept a currency code.")
         if self.decimals is not None and self.type not in ("number", "currency", "percent"):

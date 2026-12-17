@@ -31,6 +31,8 @@ def prepare_dashboard(sheets, dashboard):
             raise ExcelError("Use exact source column names for metrics and chart series.")
         col = headers.index(name)
         setting = source.columns.get(name, ExcelColumn())
+        if setting.type in ("text", "date"):
+            raise ExcelError(f"Expected numeric data in {name}.")
         if not setting.formula:
             values = [row[col] for row in source.rows if row[col] is not None]
             if not values or any(type(v) not in (int, float, FormulaCell) for v in values):

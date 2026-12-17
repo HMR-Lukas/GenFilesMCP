@@ -117,8 +117,8 @@ class Sheet(BaseModel, extra="forbid"):
                 if row > self.header_row and setting and setting.formula and value is not None:
                     raise ValueError(f"Use null in calculated column at {self.name}!{get_column_letter(col)}{row}.")
                 if isinstance(value, FormulaCell):
-                    if setting and (setting.type in ("text", "date") or setting.choices):
-                        raise ValueError("Formula cells must be numeric.")
+                    if setting and setting.choices:
+                        raise ValueError("Dropdown cells cannot contain formulas.")
                     continue
                 if row > self.header_row and setting:
                     try:

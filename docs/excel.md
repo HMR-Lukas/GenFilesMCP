@@ -80,11 +80,29 @@ This example produces two editable amounts of €14.70 and €17.00 and a filter
 
 Use null in calculated columns. A bracketed header selects a value on the current row. A1 references use the exact row given for every generated formula. A title moves the first data row to row 3. Quote sheet names containing spaces with single quotes and double any apostrophe inside the name.
 
-Numeric expressions support parentheses, arithmetic with `+ - * /`, `ROUND(value, digits)`, `IF(B2>0,A2/B2,0)`, `IFERROR(A2/$B$2,0)` and `SUM`, `COUNT`, `AVERAGE`, `MIN` or `MAX` over one reference or rectangle. Use English function names, commas and decimal points. Only references to data or totals within this workbook are allowed. Each expression is limited to 400 characters and 80 tokens. A workbook can have up to 25,000 formula cells and 500,000 referenced cells in user expressions, counting repetitions.
+Expressions support parentheses, comparisons, text in double quotes, concatenation with `&`, arithmetic with `+ - * / %`, `ROUND(value, digits)`, `IF(B2>0,A2/B2,0)`, `IFERROR(A2/$B$2,0)` and `SUM`, `COUNT`, `AVERAGE`, `MIN` or `MAX` over one reference or rectangle. Use English function names, commas and decimal points. Only references to data or totals within this workbook are allowed. Each expression is limited to 400 characters and 80 tokens. A workbook can have up to 25,000 formula cells and 500,000 referenced cells in user expressions, counting repetitions.
 
 Use `total` on individual columns for `sum`, `average`, `count` (numeric values), `min` or `max`. The generator adds one SUBTOTAL row after the data, outside the filter range. Use `total_label` if the first column has no aggregate. In a native table the totals row belongs to the table.
 
-LibreOffice calculates a temporary copy. The generator transfers only numeric results to the original XLSX and reopens it to check formulas and cached values. Missing LibreOffice, invalid references, circular dependencies and calculation errors prevent publication. The Docker configuration runs the calculation with the same network restrictions and process limits as PDF export. Reading an uploaded file with `inspect_xlsx` never triggers calculation.
+LibreOffice calculates a temporary copy. The generator transfers numeric, text and boolean results to the original XLSX and reopens it to check formulas and cached values. Missing LibreOffice, invalid references, circular dependencies and calculation errors prevent publication. The Docker configuration runs the calculation with the same network restrictions and process limits as PDF export. Reading an uploaded file with `inspect_xlsx` never triggers calculation.
+
+### Conditional calculations, lookups and time series
+
+| Task | Formula example | Requirements |
+| --- | --- | --- |
+| Sum by region | `SUMIF(A2:A8,"North",C2:C8)` | Use `COUNTIF(A2:A8,"North")` for counts or `AVERAGEIF` for the mean. |
+| Filter by multiple conditions | `SUMIFS(C2:C8,A2:A8,"North",B2:B8,">="&D2)` | `AVERAGEIFS` also starts with the result range. `COUNTIFS` takes only range and criterion pairs. All ranges must have equal dimensions. |
+| Find a price | `VLOOKUP(A2,Prices!$A$2:$C$30,3,FALSE)` | Provide the column number within the range and use exact match mode `FALSE` or `0`. |
+| Find a label | `XLOOKUP(A2,Prices!$A$2:$A$30,Prices!$B$2:$B$30,"Unknown")` | Use a cell or literal key and equal-sized vectors. The fallback is optional. Only exact mode `0` is supported. |
+| Combine two functions | `INDEX(B2:B8,MATCH("Tea",A2:A8,0))` | Use exact `MATCH` mode 0. For a matrix, provide both row and column to `INDEX`. |
+| Classify rows | `IF(AND([Amount]>0,NOT([Status]="Closed")),"Open","Other")` | `OR` and nested comparisons are supported. Use general columns for booleans or mixed types. |
+| Extract dates | `YEAR([Date])`, `MONTH([Date])`, `DAY([Date])` | Use actual date cells. Set type `date` for `DATE(2026,1,1)` or `TODAY()`. The cached day reflects the server date at calculation time. |
+| Percentage change | `PERCENT_CHANGE([Current],[Previous])` | Use type `percent`. This expands to current divided by previous minus one. Wrap in `IFERROR` only if a fallback makes sense for the data. |
+| Running total | `RUNNING_SUM([Amount])` | In a generated column, the range runs from the first data row through the current row. When editing existing cells, use explicit references like `SUM($C$2:C5)`. |
+
+The generator expands the two arithmetic helpers into Excel formulas. Each running total counts its whole range toward the workbook reference budget. A running total over 1,000 rows alone would exceed 500,000 references. Use a previous-total-plus-current-value formula for longer series.
+
+For compatibility with the server calculator, XLOOKUP is saved as INDEX with MATCH. Cell keys use ISTEXT and restricted SUBSTITUTE expressions to escape wildcard characters. An optional fallback uses IFERROR and therefore also catches errors other than missing keys. Approximate, reverse and spilling lookups are outside this subset. The same length and token limits apply after expansion.
 
 ## Choose a design
 
@@ -147,7 +165,7 @@ The approval preview contains a change report. For an additional PDF-based check
 
 Each rectangular range needs a matching matrix. A null clears a value. A string stays literal. A formula object such as `{"formula":"B3*C3"}` uses A1 references. To apply a cell's format without modifying values, use `{"sheet":"Sales","range":"C3:C4","copy_style_from":"C3"}`. Templates can be filled at known addresses. Inserting rows in the middle, deleting columns and automatic placeholder discovery are outside this tool.
 
-The editor rewrites affected worksheet XML and checks the other package parts. For supported formulas it calculates a separate workbook built from validated numeric expressions and literal inputs. Existing formulas are preserved unless targeted. Protected sheets, merged continuations and native table headers, totals and calculated columns restrict writes. Unsupported formulas, shared or array formulas, calculation chains, signed files, pivots and external data links can make a workbook read-only.
+The editor rewrites affected worksheet XML and checks the other package parts. For supported formulas it calculates a separate workbook built from validated expressions and literal inputs. Existing formulas are preserved unless targeted. Protected sheets, merged continuations and native table headers, totals and calculated columns restrict writes. Unsupported formulas, shared or array formulas, calculation chains, signed files, pivots and external data links can make a workbook read-only.
 
 Use `compare_xlsx` with `before_id` and `after_id` to compare two saved files without uploading a copy. Reports include cell values, formulas, cached results, style IDs, number formats and changed package parts. Style IDs are local to each workbook. Check `truncated` before drawing conclusions. A report lists up to 100 cell differences within 128 KiB and 100 changed parts.
 
@@ -173,7 +191,7 @@ Use `inspect_xlsx` to find the native table name, its range and `table_details`.
 
 Provide one value per column, including null for each calculated column. Dates use YYYY-MM-DD in date-formatted columns. Use either `changes` or `append_rows` in one request. The preview's `table_expansion` reports the old and new ranges and adjusted formulas. Check the preview and apply it using the same approval steps above. The example moves the total to row 6 and increases it to €38.70.
 
-The editor repeats styles from the last two data rows, translates relative calculated-column references, extends the filter and moves a native totals row. A1 ranges that span all data rows expand, including references on other sheets. Direct references to totals follow them. Partial data ranges stay fixed. Only supported numeric formulas can be recalculated.
+The editor repeats styles from the last two data rows, translates relative calculated-column references, extends the filter and moves a native totals row. A1 ranges that span all data rows expand, including references on other sheets. Direct references to totals follow them. Partial data ranges stay fixed. Only supported formulas can be recalculated.
 
 Append at most 1,000 new cells in a single native table at the bottom of its worksheet. The table must have at least one data row. Linked dashboard charts, whole-column highlights and literal dropdowns created by the generator expand with the table. Content below the table, drawings on the data sheet, unsupported ranges, chart caches, active filters and sort settings may prevent expansion.
 

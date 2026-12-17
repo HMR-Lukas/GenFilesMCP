@@ -108,6 +108,21 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Sales!C2", result.content[0].text)
         self.upload.assert_not_called()
 
+    @unittest.skipUnless(shutil.which("libreoffice"), "Requires LibreOffice")
+    async def test_excel_summary_functions(self):
+        sales = dict(name="Sales", headers=["Region", "Revenue"], rows=[["North", 40], ["South", 25]])
+        summary = dict(name="Report", headers=["Region", "Sum", "Lookup", "Change"],
+                       columns={"Change": {"type": "percent", "formula": "PERCENT_CHANGE([Sum],20)"}},
+                       rows=[["North", {"formula": "SUMIF(Sales!A2:A3,A2,Sales!B2:B3)"},
+                              {"formula": "XLOOKUP(A2,Sales!A2:A3,Sales!B2:B3)"}, None]])
+        src = await self.render("excel", sheets=[sales, summary])
+        self.assertEqual(list(load_workbook(src, data_only=True)["Report"].values)[1], ("North", 40, 40, 1))
+        summary["rows"][0][1]["formula"] = "SUMIF(Sales!A2:A3,A2,Sales!B2)"
+        result = await self.client.call_tool("generate_excel", {"body": {"file_name": "Test", "sheets": [sales, summary]}})
+        self.assertIn("Report!B2", result.content[0].text)
+        self.assertIn("equally sized", result.content[0].text)
+        self.upload.assert_not_called()
+
     async def test_excel_quality_only_when_saving_approved_copy(self):
         src = await self.render("excel", sheets=[{"name": "Sales", "headers": ["Price"], "rows": [[10]]}])
         args = {"file_id": "original", "file_name": "Sales.xlsx"}

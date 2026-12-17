@@ -87,6 +87,8 @@ def _value(cell, strings):
     raw = cell.findtext("{*}v")
     if kind == "inlineStr":
         return "text", _text(cell.find("{*}is"))
+    if kind == "str" and raw == "":
+        return "text", ""
     if raw is None or raw == "":
         return "blank", None
     if kind == "s":
@@ -115,7 +117,8 @@ def _record(cell, strings, formats):
     formula = cell.find("{*}f")
     if formula is not None:
         result.update(type="formula", value=None, formula="=" + formula.text if formula.text else None,
-                      formula_kind=formula.get("t", "normal"), cached_value=value, cached_type=kind,
+                      formula_kind=formula.get("t", "normal"), cached_value=value,
+                      cached_type="date_serial" if kind == "number" and is_date_format(code) else kind,
                       cache_status="missing" if value is None else "possibly_stale")
     return result
 

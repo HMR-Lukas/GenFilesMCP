@@ -29,6 +29,10 @@ def _update_references(package, sheet, bounds, last, count, targets):
             if end < left or x > right:
                 return token
             full = ":" in ref and y == header+1 and stop == last
+            # A running sum ends at its own row. Translator extends only the new rows.
+            if (full and owner is sheet and row == last and left <= col <= right
+                    and re.fullmatch(r"SUM\(\$[A-Z]+\$\d+:[A-Z]+\d+\)", f.text, re.I)):
+                return token
             moved = bottom != last and stop == bottom
             if not (full or moved):
                 return token
@@ -44,12 +48,12 @@ def _update_references(package, sheet, bounds, last, count, targets):
                 continue
             if len(f.text) > 400:
                 raise ExcelError(f"Unsupported formula length at {owner.name}!{address}.")
+            row, col = coordinate_to_tuple(address)
             rewritten = TOKEN.sub(replace, f.text)
             if rewritten == f.text:
                 continue
             if owner.locked:
                 raise ExcelError("A protected sheet references the changing table.")
-            row, col = coordinate_to_tuple(address)
             if owner is sheet and header < row <= last and left <= col <= right:
                 raise ExcelError("A data row references the whole table or its totals. Review manually.")
             f.text = rewritten

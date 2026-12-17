@@ -199,6 +199,8 @@ def edit_xlsx(body: EditExcelRequest) -> dict:
     """Preview changes to an XLSX copy. First inspect_xlsx for expected_version and table_details.
     Pass values as a rectangular matrix or copy_style_from as one address on the same sheet.
     Use YYYY-MM-DD for dates, literal dropdown options and strings for text identifiers.
+    Formula objects use local A1 references and English functions as in generate_excel.
+    Use explicit A1 ranges for running sums when editing existing cells.
     To extend a native table, omit changes and use append_rows with sheet, table_name and full rows.
     Supply null for calculated columns. Inspect table_expansion for moved totals and adjusted formulas.
     Show the comparison for approval. Apply with preview_only=false and the returned preview_id.

@@ -248,7 +248,7 @@ def build_excel(sheets, design, dashboard=None):
     book.save(buffer)
     buffer.seek(0)
     if formulas:
-        buffer = with_calculated_values(buffer, sheets, formulas, design)
+        buffer = with_calculated_values(buffer, sheets, formulas, design, dashboard)
     verify_excel(buffer, sheets, formulas)
     if dashboard:
         verify_charts(buffer, dashboard, source)
