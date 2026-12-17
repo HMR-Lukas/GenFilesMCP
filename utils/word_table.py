@@ -1,5 +1,6 @@
 """Render structured MCP table elements as editable Word tables."""
 
+import re
 from itertools import accumulate, pairwise
 
 from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_CELL_VERTICAL_ALIGNMENT
@@ -65,6 +66,23 @@ def _contrast(fill):
     return "151515" if red * 299 + green * 587 + blue * 114 > 150000 else "FFFFFF"
 
 
+def _report_columns(spec, available):
+    """Use robust lengths so one long note cannot crowd out adjacent columns."""
+    weights, alignments = [], []
+    for header, cells in zip(spec.table_headers, zip(*spec.table_rows)):
+        values = [v.strip() for v in cells if v.strip() not in ("", "-", "\u2013", "\u2014")]
+        numeric = bool(values) and all(re.fullmatch(
+            r"(?:[$\u20ac\u00a3]\s*)?[+\u2212-]?\d[\d.,' \u00a0]*(?:%|\u20ac|[$\u00a3]|EUR|USD|kg|cm|m|g|h)?", v
+        ) for v in values)
+        lengths = sorted(len(v) for v in values) or [0]
+        typical = lengths[round((len(lengths) - 1) * 0.85)]
+        weight = max(10, min(22, len(header)+2), min(36, typical+2))
+        weights.append(weight)
+        alignments.append("right" if numeric else "left")
+    total = sum(weights)
+    return [available*w/total for w in weights], alignments
+
+
 def add_word_table(doc, item, font, columns_body, layout, reference_style=None):
     spec = Table.model_validate({k: v for k, v in item.items() if k not in ("type", "index_element")})
     available = text_width(doc.sections[-1], columns_body)
@@ -78,30 +96,42 @@ def add_word_table(doc, item, font, columns_body, layout, reference_style=None):
     if spec.column_weights:
         total = sum(spec.column_weights)
         widths = [available * (weight / total) for weight in spec.column_weights]
+    report = layout.preset == "report" and not reference_style
+    alignments = spec.column_alignments
+    if report:
+        automatic, inferred = _report_columns(spec, available)
+        if not widths and not spec.cell_widths_cm:
+            widths = automatic
+        alignments = alignments or inferred
     if spec.caption:
         paragraph = doc.add_paragraph(spec.caption, style="Caption")
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT if report else WD_ALIGN_PARAGRAPH.CENTER
         paragraph.paragraph_format.keep_with_next = True
 
     table = doc.add_table(rows=0, cols=len(spec.table_headers))
-    table.style = spec.style or reference_style or "Light List Accent 1"
+    table.style = spec.style or reference_style or ("Normal Table" if report else "Light List Accent 1")
     header = spec.header_color or layout.accent_color
     border = spec.border_color or layout.accent_color
+    if report and not spec.border_color and not spec.style:
+        border = "D8E1E5"
     if border:
         _borders(table, border)
+    stripe = spec.stripe_color or ("F2F6F7" if report and not spec.style else None)
+    crosses_header = any(m.row == 0 and m.end_row for m in spec.merge_cells)
+    repeat = report and not crosses_header if spec.repeat_header is None else spec.repeat_header
     formats = {(entry.row, entry.column): entry for entry in spec.cell_formats}
     for index, data in enumerate([spec.table_headers, *spec.table_rows]):
         row = table.add_row()
         if not spec.allow_row_split:
             row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
-        if index == 0 and spec.repeat_header:
+        if index == 0 and repeat:
             row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
         if spec.row_heights_cm and spec.row_heights_cm[index] is not None:
             row.height = Cm(spec.row_heights_cm[index])
             row.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
         for col, cell in enumerate(row.cells):
             custom = formats.get((index, col))
-            fill = header if index == 0 else (spec.stripe_color if index % 2 == 0 else None)
+            fill = header if index == 0 else (stripe if index % 2 == 0 else None)
             if custom and custom.fill:
                 fill = custom.fill
             if fill:
@@ -112,11 +142,15 @@ def add_word_table(doc, item, font, columns_body, layout, reference_style=None):
                 cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
                 paragraph.paragraph_format.space_before = Pt(4)
                 paragraph.paragraph_format.space_after = Pt(4)
+            if report:
+                paragraph.paragraph_format.line_spacing = 1.05
+                if index == 0:
+                    paragraph.paragraph_format.keep_with_next = True
             apply_cell_layout(cell, custom, spec.cell_padding_cm)
             if custom and custom.alignment:
                 paragraph.alignment = WD_ALIGN_PARAGRAPH[custom.alignment.upper()]
-            elif spec.column_alignments:
-                paragraph.alignment = WD_ALIGN_PARAGRAPH[spec.column_alignments[col].upper()]
+            elif alignments:
+                paragraph.alignment = WD_ALIGN_PARAGRAPH[alignments[col].upper()]
             color = layout.text_color
             if index == 0:
                 color = spec.header_text_color or (_contrast(fill) if fill else None)
@@ -125,7 +159,7 @@ def add_word_table(doc, item, font, columns_body, layout, reference_style=None):
             if custom and custom.color:
                 color = custom.color
             for run in paragraph.runs:
-                format_font(run.font, font, spec.font_size_pt or layout.font_size_pt, color)
+                format_font(run.font, font, spec.font_size_pt or (min(10.5, layout.font_size_pt) if report else layout.font_size_pt), color)
                 if index == 0 and header:
                     run.bold = True
                 if custom and custom.bold is not None:

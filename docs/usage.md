@@ -16,6 +16,24 @@ See [Word layout](word-layout.md) and [editable tables](tables.md) for styling. 
 
 Word documents embed chat uploads and public web images directly in the DOCX so they remain visible offline.
 
+### Place an image beside text
+
+> Write two short paragraphs about the coffee in the attached photo. Place the photo to the right of both paragraphs. Add a full-width paragraph below and return Word and PDF copies.
+
+Use one `text_image` element in `generate_word_structured`. Keep `columns_body` at 1. Two page columns fill sequentially, so a short passage and its image may both land in the first column.
+
+```json
+{
+  "text_image": {
+    "text": "**House blend**\nA smooth coffee with notes of cocoa and hazelnut.",
+    "image_side": "right",
+    "image": {"id": "uploaded-file-id", "width_cm": 6, "caption": "House blend"}
+  }
+}
+```
+
+Set `image_side` to `left` to reverse the layout. For a web image replace `id` with `url`. This block uses a borderless Word table with two editable cells. The picture defaults to 40% of the space available after the gap and is capped at 65%. The next element starts below the taller cell.
+
 ### Embed a web image
 
 > Create a Word document introducing Python. Embed https://www.python.org/static/community_logos/python-logo.png below the heading and add the caption “Python logo”.

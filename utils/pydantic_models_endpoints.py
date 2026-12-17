@@ -303,10 +303,17 @@ class GenerateMarkdownRequest(BaseModel, extra="forbid"):
 class DocxBodyElements(OfficeOutput, extra='forbid'):
     include_cover: bool | None = Field(None, description="False suppresses all cover metadata. True creates a separate cover. Omit for legacy metadata behavior.")
     document_cover: Cover | None = Field(default_factory=Cover, description="Optional. Omit unless a cover or title block is requested.")
-    layout: WordLayout = Field(default_factory=WordLayout, description="Optional page, typography, branding, header/footer and contents settings.")
-    columns_body: Literal[1, 2] | None = Field(None, description="Omit to inherit DOCX columns, otherwise defaults to one.")
-    document_elements: List[DocumentElement] = Field(max_length=1000, description="Ordered document elements. Prefer separate entries for header, paragraph, list_item, table, image and equation. A grouped heading and its content are expanded automatically.")
+    layout: WordLayout = Field(default_factory=lambda: WordLayout(preset="report"), description="Optional page, typography, branding, header/footer and contents settings.")
+    columns_body: Literal[1, 2] | None = Field(None, description="Flowing newspaper columns. For a picture beside text, use text_image with one column.")
+    document_elements: List[DocumentElement] = Field(max_length=1000, description="Ordered document elements. Prefer separate entries for header, paragraph, list_item, table, chart, image, text_image and equation. A grouped heading and its content are expanded automatically.")
     file_name: FileName
+
+    @field_validator("layout", mode="before")
+    @classmethod
+    def default_report(cls, value):
+        if isinstance(value, dict) and not (value.get("template_name") or value.get("template_file_id")):
+            return {"preset": "report", **value}
+        return value
 
     @model_validator(mode="after")
     def check_budget(self):
@@ -314,7 +321,9 @@ class DocxBodyElements(OfficeOutput, extra='forbid'):
         cells = sum(len(t.table_headers) * (1 + len(t.table_rows)) for t in tables)
         if cells > 20000 or any(len(t.table_headers) > 63 for t in tables):
             raise ValueError("Word documents support up to 20000 cells and 63 columns per table.")
-        if sum(e.image is not None for e in self.document_elements) > 24:
+        if sum(e.chart is not None for e in self.document_elements) > 12:
+            raise ValueError("Use up to 12 charts per document.")
+        if sum(e.image is not None or e.text_image is not None for e in self.document_elements) > 24:
             raise ValueError("Use up to 24 inline images per document.")
         return self
 

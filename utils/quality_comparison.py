@@ -59,6 +59,38 @@ def _word(archive, expected, requested, tables, skipped):
         skipped.append("nested_table_geometry")
 
 
+def _word_chart_labels(archive, actual, report):
+    """Check cached categories against extracted PDF text without opening workbooks."""
+    parts = [n for n in archive.namelist() if re.fullmatch(r"word/charts/chart[0-9]+\.xml", n)]
+    if not parts:
+        return
+    if len(parts) > 12:
+        report["unverified"].append("word_chart_limit")
+    report["unverified"].append("word_chart_geometry_and_values")
+    checks = []
+    remaining = actual.copy()
+    for part in parts[:12]:
+        chart = _xml(archive, part)
+        categories = chart.find(".//{*}ser/{*}cat/{*}strRef/{*}strCache")
+        if categories is None:
+            report["unverified"].append("word_chart_without_cached_categories")
+            continue
+        labels = [v.text for v in categories.iterfind("{*}pt/{*}v") if v.text]
+        if len(labels) > 100 or not labels:
+            report["unverified"].append("word_chart_category_count")
+            continue
+        missing = []
+        for label in labels:
+            tokens = Counter(_tokens(label))
+            if tokens - remaining:
+                missing.append(label[:60])
+            remaining.subtract(tokens)
+        checks.append({"part": part, "categories": len(labels), "missing": len(missing)})
+        if missing:
+            report["warnings"].append({"code": "check_chart_labels", "part": part, "examples": missing[:5]})
+    report["chart_labels"] = checks
+
+
 def _spreadsheet(archive, expected, skipped):
     strings = []
     if "xl/sharedStrings.xml" in archive.namelist():
@@ -169,6 +201,7 @@ def compare_content(rendered, fonts, source, extension, complete=True, slide_box
     with ZipFile(source) as archive:
         if extension == "docx":
             _word(archive, expected, requested, tables, skipped)
+            _word_chart_labels(archive, actual - expected, report)
         elif extension == "xlsx":
             _spreadsheet(archive, expected, skipped)
         elif extension == "pptx":

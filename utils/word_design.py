@@ -78,7 +78,7 @@ class Watermark(BaseModel, extra="forbid"):
 class WordLayout(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    preset: Literal["classic", "modern", "editorial", "minimal"] = "classic"
+    preset: Literal["report", "classic", "modern", "editorial", "minimal"] = "classic"
     watermark: Watermark | None = None
     template_name: FontName | None = Field(None, description="Exact .docx or .json name from list_design_assets. Omit template_file_id.")
     template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$",
@@ -114,6 +114,10 @@ class WordLayout(BaseModel):
 
 PRESETS = {
     "classic": {},
+    "report": dict(font_name="Carlito", font_size_pt=11.5, heading_font="Carlito",
+                   text_color="233544", accent_color="14645F", heading_sizes_pt=[28, 17, 13],
+                   alignment="left", heading_alignment="left", line_spacing=1.15,
+                   paragraph_spacing_pt=8, paper_size="A4", margins_cm=2.2),
     "modern": dict(font_name="Carlito", font_size_pt=11.5, heading_font="Carlito",
                    text_color="24354A", accent_color="006A69", heading_sizes_pt=[24, 17, 14],
                    alignment="left", heading_alignment="left", line_spacing=1.15,

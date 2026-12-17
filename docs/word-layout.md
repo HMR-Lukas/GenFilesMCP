@@ -4,6 +4,24 @@ Enable `generate_word_structured` and refresh the GenFiles connection in Open We
 
 > Create an A4 price list for five coffees without a cover. Use the editorial preset, dark brown headings, a right-aligned price column, alternating cream rows and a numbered footer. Highlight the lowest price in bold. Give me the editable Word file and the PDF.
 
+## Reports with editable charts
+
+New documents without a preset or design reference use `report`. The [complete coffee report](../example/word/report.json) includes a chart, a price table and a short takeaway. Pass the JSON as the body of `generate_word_structured`. Use `layout.preset="classic"` for the previous appearance.
+
+- Paragraphs support `role` values `body`, `lead`, `quote` and `note`. These create reusable Word paragraph styles. Explicit formatting has priority.
+- Tables infer widths and right-align numeric columns. Set `column_weights`, `column_alignments` or `repeat_header` to override these choices.
+- Images accept `alt_text`. To crop without stretching, use `fit="cover"` and specify `height_cm` and optionally `width_cm`. The default `contain` preserves the full image. See [side-by-side placement](usage.md#place-an-image-beside-text).
+- Charts include their data as a local XLSX workbook. Use Word's Edit Data command to change the values. The title and caption are separate Word paragraphs.
+- For a PDF comparison, `quality_check=true` checks whether cached category labels appear in extracted PDF text. The check cannot verify chart geometry or numeric accuracy. Inspect the preview for crowded labels.
+
+```json
+{"chart":{"kind":"line","title":"Orders per month","categories":["Jan","Feb","Mar"],
+ "series":[{"name":"Online","values":[45,49,61]},{"name":"Retail","values":[31,37,42],"color":"AC5429"}],
+ "height_cm":7,"show_values":false,"caption":"Source: sample order data"}}
+```
+
+Choose `line`, `column`, `bar` or `pie`. Each series needs one number per category. Use up to 12 charts, 52 categories and six series per chart. Pie charts accept one nonnegative series with a positive total and up to eight categories. For legible labels, split dense charts or use a table.
+
 ## Covers and page numbering
 
 Set `include_cover` to `false` to start with the body even if the request contains cover metadata. Use a heading for the title. Omitting both cover fields has the same effect.
@@ -41,7 +59,7 @@ For a logo add `"logo":{"id":"uploaded-image-id","width_cm":4}` to `document_cov
 
 | Field inside `layout` | Effect |
 |---|---|
-| `preset` | `classic` retains existing defaults. `modern` uses Carlito and teal. `editorial` uses serif type and warm brown. `minimal` uses compact sans-serif text and slate. The three new presets use A4. |
+| `preset` | `report` is the default for new documents. `classic` retains the previous defaults. `modern` uses Carlito and teal. `editorial` uses serif type and warm brown. `minimal` uses compact sans-serif text and slate. All presets except classic use A4. |
 | `paper_size`, `orientation` | A3, A4, A5, Letter or Legal. Choose portrait or landscape. |
 | `margins_cm` | A single number or an object specifying top, right, bottom and left. |
 | `font_name`, `font_size_pt`, `text_color` | Body typeface, point size and RGB color. PDF rendering depends on fonts available to LibreOffice. |

@@ -1,5 +1,8 @@
 from copy import deepcopy
+from io import BytesIO
+from PIL import Image, ImageOps
 from utils.word_sections import start_section, add_watermark
+from utils.word_chart import add_word_chart
 from utils.word_table import add_word_table
 from docx import Document
 from docx.shared import Cm
@@ -11,7 +14,7 @@ import math2docx
 from utils.design_library import load_design
 from utils.word_layout import (add_contents, apply_format, bookmark_heading, configure_bands,
                                configure_page, configure_styles, format_font, import_bands,
-                               import_design, text_width)
+                               import_design, paragraph_style, text_width)
 from utils.file_limits import MAX_DOWNLOAD, check_image, check_office
 from utils.download_file import download_file
 from utils.web_image import download_web_image
@@ -46,23 +49,46 @@ def parse_markdown_text(text):
             segments.append({'text': part, 'bold': False, 'italic': False})
     return segments
 
-def _image(doc, item, request, url, columns, logo=False):
+def _image(doc, item, request, url, columns, logo=False, *, paragraph=None, limit_cm=None):
     image = (download_web_image(item["url"]) if item.get("url") else
              download_file(url, _get_bearer_token(request), item["id"]))
     if isinstance(image, dict):
         raise ValueError(image["error"]["message"])
     check_image(image)
+    with Image.open(image) as source:
+        if source.format == "WEBP" or source.getexif().get(274, 1) != 1:
+            normalized = BytesIO()
+            ImageOps.exif_transpose(source).convert("RGBA").save(normalized, "PNG")
+            image = normalized
+    image.seek(0)
     embedded = sum(len(part.blob) for part in doc.part.package.image_parts)
     if embedded + len(image.getbuffer()) > MAX_DOWNLOAD:
         raise ValueError("Embedded images exceed 32 MiB for this document.")
     w, h = img_dimensions(image, body_columns=columns)
     section = doc.sections[-1]
     max_height = section.page_height.cm - section.top_margin.cm - section.bottom_margin.cm
-    width = min(item.get("width_cm") or (4 if logo else w * 2.54), text_width(section, columns),
-                max_height * (0.25 if logo else 0.9) * w / h)
-    p = doc.add_paragraph()
+    frame = limit_cm or text_width(section, columns)
+    width = min(item.get("width_cm") or (4 if logo else limit_cm or w * 2.54), frame)
+    max_height *= 0.25 if logo else 0.9
+    height = min(item.get("height_cm") or max_height, max_height)
+    crop = item.get("fit") == "cover"
+    if not crop:
+        width = min(width, height * w / h)
+        height = width * h / w
+    p = paragraph if paragraph is not None else doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH[item.get("alignment", "center").upper()]
-    p.add_run().add_picture(image, width=Cm(width), height=Cm(width * h / w))
+    shape = p.add_run().add_picture(image, width=Cm(width), height=Cm(height))
+    if item.get("alt_text") or item.get("caption"):
+        shape._inline.docPr.set("descr", item.get("alt_text") or item["caption"])
+    if crop:
+        ratio = (width / height) / (w / h)
+        sides = ("l", "r") if ratio < 1 else ("t", "b")
+        amount = str(min(49999, round(50000 * (1 - min(ratio, 1 / ratio)))))
+        rect = OxmlElement("a:srcRect", attrs=dict.fromkeys(sides, amount))
+        fill = shape._inline.graphic.graphicData.pic.blipFill
+        fill.insert_element_before(rect, "a:stretch", "a:tile")
+    if item.get("caption"):
+        p.paragraph_format.space_after = Cm(0)
     p.paragraph_format.keep_with_next = bool(item.get("caption"))
 
 
@@ -93,8 +119,11 @@ def _cover(doc, meta, layout, font, request, url):
             format_font(run.font, font, 16 if key == "subtitle" else 12, layout.text_color)
 
 
-def _paragraph(doc, item, text, layout, font, style=None):
-    p = doc.add_paragraph(style=style)
+def _paragraph(doc, item, text, layout, font, style=None, *, paragraph=None):
+    role = item.get("role", "body")
+    if role != "body":
+        style = paragraph_style(doc, role, layout, font)
+    p = paragraph if paragraph is not None else doc.add_paragraph(style=style)
     if not style:
         alignment = layout.alignment or ("justify" if not layout.uses_template else None)
         if alignment:
@@ -107,9 +136,50 @@ def _paragraph(doc, item, text, layout, font, style=None):
             run.bold = True
         if segment["italic"]:
             run.italic = True
-        size = layout.font_size_pt or (None if layout.uses_template else 12)
-        format_font(run.font, font, size, layout.text_color)
+        if role == "body":
+            size = layout.font_size_pt or (None if layout.uses_template else 12)
+            format_font(run.font, font, size, layout.text_color)
     apply_format(p, item.get("format"))
+
+
+def _text_image(doc, item, layout, font, request, url, columns):
+    """Keep the two editable sides together without changing section flow."""
+    image = item["image"]
+    width = text_width(doc.sections[-1], columns)
+    gap = min(0.55, width * 0.06)
+    available = width - gap
+    picture_width = min(image.get("width_cm") or available * 0.4, available * 0.65)
+    picture_index = 0 if item.get("image_side") == "left" else 1
+    table = doc.add_table(rows=1, cols=2)
+    table.autofit = False
+    props = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        borders.append(OxmlElement("w:" + side, attrs={qn("w:val"): "nil"}))
+    props.insert_element_before(borders, "w:tblLayout", "w:tblLook")
+    margins = OxmlElement("w:tblCellMar")
+    for side in ("top", "left", "bottom", "right"):
+        margins.append(OxmlElement("w:" + side, attrs={qn("w:w"): "0", qn("w:type"): "dxa"}))
+    props.insert_element_before(margins, "w:tblLook")
+    row = table.rows[0]
+    row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+    picture = row.cells[picture_index]
+    body = row.cells[1 - picture_index]
+    picture.width = table.columns[picture_index].width = Cm(picture_width)
+    body.width = table.columns[1 - picture_index].width = Cm(width - picture_width)
+    for i, line in enumerate(item["text"].splitlines()):
+        p = body.add_paragraph() if i else body.paragraphs[0]
+        _paragraph(doc, item, line, layout, font, paragraph=p)
+        if picture_index:
+            p.paragraph_format.right_indent = Cm(gap)
+        else:
+            p.paragraph_format.left_indent = Cm(gap)
+    _image(doc, image, request, url, columns, paragraph=picture.paragraphs[0],
+           limit_cm=max(0.01, picture_width - 0.03))
+    if image.get("caption"):
+        caption = picture.add_paragraph(image["caption"], style="Caption")
+        caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        caption.paragraph_format.keep_with_next = False
 
 
 def build_docx_from_dict(doc_dict, buffer, request, URL):
@@ -189,8 +259,14 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
             if index == 0 or index == len(items)-1 or items[index-1].get("type") == "SectionBreak":
                 raise ValueError("Place a section break between two content elements.")
             columns = start_section(doc, item, columns)
+        elif kind == "Chart":
+            add_word_chart(doc, item, layout, columns)
+        elif kind == "TextImage":
+            _text_image(doc, item, layout, font, request, URL, columns)
         elif kind == "ParagraphHeader" or ("text" in item and "level" in item):
             heading = doc.add_heading(item["text"], level=item.get("level", 2))
+            if layout.preset == "report" and index == 0:
+                heading.paragraph_format.space_before = Cm(0)
             if not reference and not layout.heading_alignment:
                 heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
             if heading.runs:
@@ -212,7 +288,8 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
                 _image(doc, item, request, URL, columns)
             if item.get("caption"):
                 caption = doc.add_paragraph(item["caption"], style="Caption")
-                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                caption.alignment = WD_ALIGN_PARAGRAPH[item.get("alignment", "center").upper()]
+                caption.paragraph_format.keep_with_next = False
     if layout.watermark:
         add_watermark(doc, layout.watermark, separate)
     doc.save(buffer)

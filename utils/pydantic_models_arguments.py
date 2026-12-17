@@ -96,7 +96,7 @@ class Table(BaseModel):
     row_heights_cm: list[Dimension | None] | None = Field(None, description="Minimum heights including header. Null means automatic.")
     column_alignments: list[Alignment] | None = Field(None, description="Horizontal text alignment per column including header.")
     style: Literal["Light List Accent 1", "Table Grid", "Light Shading Accent 1", "Normal Table"] | None = Field(
-        default=None, description="Omit to inherit the reference table style or use Light List Accent 1.")
+        default=None, description="Omit to inherit the reference or preset table style.")
     header_color: Color | None = Field(None, description="Table header background.")
     header_text_color: Color | None = None
     stripe_color: Color | None = Field(None, description="Background on alternating data rows.")
@@ -105,7 +105,7 @@ class Table(BaseModel):
     cell_padding_cm: Margins | Distance | None = None
     merge_cells: list[MergeRange] = Field(default_factory=list, max_length=500)
     cell_formats: list[CellFormat] = Field(default_factory=list)
-    repeat_header: bool = Field(False, description="Repeat the header on subsequent pages.")
+    repeat_header: bool | None = Field(None, description="Repeat the header on subsequent pages.")
     allow_row_split: bool = Field(False, description="Allow a single data row to span pages. Omit to keep its cells together.")
 
     @model_validator(mode="after")
@@ -169,6 +169,18 @@ class Image(BaseModel):
             raise ValueError("An image URL must start with https://.")
         return self
     
+class WordImage(Image):
+    alt_text: str = Field("", max_length=500)
+    height_cm: float | None = Field(None, gt=0, le=42, description="Maximum height, or frame height for cover.")
+    fit: Literal["contain", "cover"] = Field("contain", description="Cover crops the center to fill the frame without stretching.")
+
+    @model_validator(mode="after")
+    def require_frame(self):
+        if self.fit == "cover" and self.height_cm is None:
+            raise ValueError("Provide height_cm for a cropped image.")
+        return self
+
+
 class Cover(BaseModel):
     logo: Image | None = None
     title_format: TextFormat | None = None
@@ -191,11 +203,47 @@ class ParagraphHeader(BaseModel):
     level: Literal[1,2,3,4,5,6] = Field(..., description="Heading level from 1 (main section) to 6 (minor subsection).")
     
 class ParagraphBody(BaseModel):
+    role: Literal["body", "lead", "quote", "note"] = Field("body", description="Use lead for a short introduction, quote for a quotation, note for a takeaway.")
     format: TextFormat | None = None
     text: str = Field(description="One paragraph. Use **bold** or *italic* for emphasis.")
 
 
+class WordSeries(BaseModel, extra="forbid"):
+    name: str = Field(min_length=1, max_length=80)
+    values: list[Annotated[float, Field(strict=True, allow_inf_nan=False)]] = Field(min_length=1, max_length=52)
+    color: Color | None = None
+
+
+class WordChart(BaseModel, extra="forbid"):
+    kind: Literal["column", "bar", "line", "pie"] = "column"
+    categories: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(min_length=1, max_length=52)
+    series: list[WordSeries] = Field(min_length=1, max_length=6)
+    title: str = Field("", max_length=180)
+    caption: str = Field("", max_length=500)
+    height_cm: float | None = Field(None, ge=3, le=25)
+    show_values: bool = False
+
+    @model_validator(mode="after")
+    def validate_data(self):
+        if any(len(s.values) != len(self.categories) for s in self.series):
+            raise ValueError("Each series needs one number per category.")
+        if self.kind == "pie":
+            values = self.series[0].values
+            if len(self.series) != 1 or min(values) < 0 or max(values) <= 0 or len(values) > 8:
+                raise ValueError("Pie charts need one nonnegative series with a positive total and at most eight slices.")
+        return self
+
+
+class TextImage(BaseModel, extra="forbid"):
+    format: TextFormat | None = None
+    text: str = Field(min_length=1, pattern=r"\S", description="Text beside the image. Separate paragraphs with newlines.")
+    image: WordImage
+    image_side: Literal["left", "right"] = Field("right", description="Side occupied by the picture.")
+
+
 elements_lit = Literal[
+    "Chart",
+    "TextImage",
     "ParagraphBody",
     "ParagraphHeader",
     "ParagraphListItem",
@@ -212,6 +260,8 @@ ELEMENT_FIELDS: dict[elements_lit, str] = {
     "ParagraphListItem": "list_item",
     "Table": "table",
     "Image": "image",
+    "Chart": "chart",
+    "TextImage": "text_image",
     "Equation": "equation",
     "SectionBreak": "section_break",
 }
@@ -229,7 +279,9 @@ class DocumentElement(BaseModel):
         description="Use for type='Table'. Only table_headers and table_rows are required. Example: "
         '{"table_headers":["Item","Price"],"table_rows":[["Tea","3"]],"column_weights":[3,1]}',
     )
-    image: Optional[Image] = Field(default=None, description="Use either url for a direct image link or id for an upload. Caption is optional.")
+    chart: WordChart | None = Field(None, description="Native editable Word chart with embedded numeric data.")
+    text_image: TextImage | None = Field(None, description="Use for text beside a picture in the same row. Keep columns_body=1.")
+    image: Optional[WordImage] = Field(default=None, description="Use either url for a direct image link or id for an upload. Caption is optional.")
     section_break: PageSection | None = Field(None, description="Start a new page section. Omitted settings inherit the preceding section.")
     equation: Optional[Equation] = Field(default=None, description="Content for Equation.")
 
@@ -237,7 +289,7 @@ class DocumentElement(BaseModel):
     def resolve_type(self):
         types = [kind for kind, field in ELEMENT_FIELDS.items() if getattr(self, field) is not None]
         if len(types) != 1:
-            raise ValueError("Provide exactly one of paragraph, header, list_item, table, image, equation or section_break.")
+            raise ValueError("Provide exactly one of paragraph, header, list_item, table, chart, image, text_image, equation or section_break.")
         expected = types[0]
         if self.type is not None and self.type != expected:
             raise ValueError(f"Expected type '{expected}' for field '{ELEMENT_FIELDS[expected]}'.")

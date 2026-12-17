@@ -34,7 +34,7 @@ Add an element like this to `document_elements`. Only `table_headers` and `table
 - Both row settings start with the header. Heights are minimums in centimeters. Use `null` for automatic height.
 - Rows stay together across page breaks by default. Use `repeat_header: true` to repeat the column names. Use `allow_row_split: true` to allow a row to continue on the next page. A row taller than the printable area may span pages in either mode.
 - Set each column to `left`, `center` or `right`. Alignment includes the header.
-- Choose `Light List Accent 1` (default), `Light Shading Accent 1`, `Table Grid` or `Normal Table`.
+- The report preset uses automatic column widths, numeric alignment and repeating headers. Explicit column settings take priority. For a named style choose `Light List Accent 1`, `Light Shading Accent 1`, `Table Grid` or `Normal Table`.
 
 The server rejects unsupported table fields and oversized fixed widths. The error reports the available width in centimeters. For a table that adapts to one or two text columns, use `column_weights` instead of fixed widths.
 

@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 import unittest
 from io import BytesIO
 from unittest.mock import patch
@@ -8,12 +10,13 @@ from docx.enum.section import WD_ORIENT
 from docx.oxml.ns import qn
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
-from PIL import Image
+from PIL import Image, ImageChops
 from pydantic import ValidationError
 
 from tools.docx_tool import generate_word_from_template
 from utils.generate_word_template_body_check import generate_word_template_body_check
 from utils.pydantic_models_endpoints import DocxBodyElements
+from utils.office_export import convert_to_pdf
 from utils.word_pdf import prepare_word_pdf
 
 
@@ -185,3 +188,44 @@ class WordLayoutTests(unittest.TestCase):
         doc = Document(build(elements, layout={"watermark": {"text": "ENTWURF"}, "page_numbers": True}))
         self.assertEqual([s.page_width > s.page_height for s in doc.sections], [False, True, False])
         self.assertIn("ENTWURF", doc.sections[0].header._element.xml)
+
+class TextImageTests(unittest.TestCase):
+    def render(self, side="right"):
+        block = {"text": "**Coffee** beans.\nSecond paragraph.", "image_side": side,
+                 "image": {"id": "photo", "caption": "Photo"}}
+        with patch("utils.document_builder.download_file", return_value=picture()):
+            return build([{"text_image": block}, {"paragraph": {"text": "Below"}}])
+
+    def test_editable_row_and_caption_on_either_side(self):
+        for side, index in (("right", 1), ("left", 0)):
+            with self.subTest(side=side):
+                doc = Document(self.render(side))
+                table = doc.tables[0]
+                self.assertFalse(table.autofit)
+                self.assertTrue(table._tbl.xpath('./w:tblPr/w:tblBorders/w:insideV[@w:val="nil"]'))
+                cells = table.rows[0].cells
+                self.assertTrue(cells[index]._tc.xpath(".//w:drawing"))
+                self.assertEqual(cells[index].paragraphs[-1].text, "Photo")
+                self.assertTrue(cells[1-index].paragraphs[0].runs[0].bold)
+                self.assertEqual(cells[1-index].paragraphs[1].text, "Second paragraph.")
+                self.assertEqual(doc.paragraphs[-1].text, "Below")
+                self.assertLessEqual(doc.inline_shapes[0].width, cells[index].width)
+
+    def test_side_images_share_the_document_limit(self):
+        block = {"text_image": {"text": "Coffee", "image": {"url": "https://example.org/a.png"}}}
+        with self.assertRaisesRegex(ValidationError, "24 inline images"):
+            DocxBodyElements(file_name="Test", document_elements=[block] * 24 + [{"image": {"id": "last"}}])
+
+    @unittest.skipUnless(shutil.which("libreoffice") and shutil.which("pdftoppm"), "PDF tools required")
+    def test_pdf_picture_is_right_of_text_at_same_height(self):
+        pdf = convert_to_pdf(self.render(), "docx")
+        png = subprocess.check_output(["pdftoppm", "-singlefile", "-scale-to", "600", "-png", "-"],
+                                      input=pdf.getvalue())
+        page = Image.open(BytesIO(png)).convert("RGB")
+        # The solid green fixture and the first line must overlap vertically.
+        green = ImageChops.subtract(page.getchannel("G"), page.getchannel("R"))
+        bounds = green.point(lambda x: 255 if x > 80 else 0).getbbox()
+        self.assertIsNotNone(bounds)
+        left, top, _, bottom = bounds
+        self.assertGreater(left, page.width // 2)
+        self.assertLess(page.crop((0, top, page.width // 2, bottom)).convert("L").getextrema()[0], 150)

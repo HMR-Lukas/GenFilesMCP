@@ -10,6 +10,10 @@ Upload the [quotation template](word/Angebot-Vorlage.docx). It contains a repeat
 
 Check for two item rows and a net total of EUR 200. See the [tool request and field syntax](../docs/word-advanced.md) for a three-item variation.
 
+## Create a sales report
+
+Use [the report request](word/report.json) with `generate_word_structured` for a one-page German example with an editable column chart, a price list and a takeaway. See [Word report settings](../docs/word-layout.md#reports-with-editable-charts).
+
 ## Generate a coffee menu
 
 > Create a one-page coffee menu with five roasts, tasting notes and right-aligned prices. Alternate row colors. Include a header and footer and return Word and PDF copies.

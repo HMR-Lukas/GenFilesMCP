@@ -6,6 +6,7 @@ import re
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
@@ -208,12 +209,27 @@ def format_font(font, name=None, size=None, color=None):
 def configure_styles(doc, layout):
     normal = doc.styles["Normal"]
     format_font(normal.font, layout.font_name, layout.font_size_pt, layout.text_color)
+    if layout.preset == "report":
+        normal.paragraph_format.widow_control = True
+        caption = doc.styles["Caption"]
+        format_font(caption.font, layout.font_name, 9.5)
+        caption.font.bold = False
+        caption.font.italic = False
+        caption.paragraph_format.space_before = Pt(4)
+        caption.paragraph_format.space_after = Pt(9)
     if layout.line_spacing:
         normal.paragraph_format.line_spacing = layout.line_spacing
     if layout.paragraph_spacing_pt is not None:
         normal.paragraph_format.space_after = Pt(layout.paragraph_spacing_pt)
     for level in range(1, 7):
         style = doc.styles[f"Heading {level}"]
+        if layout.preset == "report":
+            style.paragraph_format.keep_with_next = True
+            style.paragraph_format.keep_together = True
+            style.paragraph_format.space_before = Pt(15 if level == 1 else 12)
+            style.paragraph_format.space_after = Pt(7 if level == 1 else 5)
+            style.paragraph_format.line_spacing = 1.05
+            style.font.bold = True
         sizes = layout.heading_sizes_pt or []
         size = sizes[level - 1] if level <= len(sizes) else None
         format_font(style.font, layout.heading_font or layout.font_name, size, layout.accent_color)
@@ -221,6 +237,35 @@ def configure_styles(doc, layout):
             style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH[layout.heading_alignment.upper()]
     if layout.accent_color:
         format_font(doc.styles["Caption"].font, color=layout.accent_color)
+
+
+def paragraph_style(doc, role, layout, font):
+    """Create reusable Word styles only for roles requested by the author."""
+    name = "GenFiles " + role.title()
+    if name in doc.styles:
+        return doc.styles[name]
+    style = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+    style.base_style = doc.styles["Normal"]
+    size = layout.font_size_pt or 11.5
+    scale = {"lead": 1.22, "quote": 1.12, "note": 1.0}[role]
+    format_font(style.font, font, min(144, scale * size), layout.text_color)
+    fmt = style.paragraph_format
+    fmt.space_after = Pt(11)
+    fmt.line_spacing = 1.18
+    fmt.widow_control = True
+    if role == "quote":
+        style.font.italic = True
+        fmt.left_indent = Cm(0.7)
+        fmt.right_indent = Cm(0.7)
+    if role == "note":
+        fmt.left_indent = Cm(0.35)
+        fmt.space_before = Pt(7)
+        borders = OxmlElement("w:pBdr")
+        edge = OxmlElement("w:left", attrs={qn("w:val"): "single", qn("w:sz"): "18",
+                                            qn("w:space"): "7", qn("w:color"): str(rgb(layout.accent_color or "14645F"))})
+        borders.append(edge)
+        style.element.get_or_add_pPr().insert_element_before(borders, "w:spacing", "w:ind")
+    return style
 
 
 def apply_format(paragraph, options):
