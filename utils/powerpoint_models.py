@@ -6,13 +6,48 @@ from utils.pydantic_models_arguments import Image
 from utils.powerpoint_design import Preset, THEMES, legible
 
 
-class SlideImage(Image, extra="forbid"):
+Color = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{6}$")]
+
+
+class SlideMedia(Image, extra="forbid"):
+    search: str | None = Field(None, min_length=2, max_length=160, pattern=r"\S", description="Public photo search terms only.")
+    prompt: str | None = Field(None, min_length=4, max_length=800, pattern=r"\S", description="Image generation only on explicit request.")
+    focus: tuple[float, float] | None = Field(None, description="Normalized focal point [x,y], from top left.")
+    smart_crop: bool = True
+    credit: str | None = Field(None, min_length=1, max_length=160)
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        if sum(v is not None for v in (self.id, self.url, self.search, self.prompt, getattr(self, "icon", None))) != 1:
+            raise ValueError("Choose exactly one image source.")
+        if self.url and not self.url.lower().startswith("https://"):
+            raise ValueError("An image URL must start with https://.")
+        if self.focus and not all(0 <= v <= 1 for v in self.focus):
+            raise ValueError("Both focus coordinates must be between 0 and 1.")
+        return self
+
+
+class SlideImage(SlideMedia):
+    icon: str | None = Field(None, pattern=r"^[a-z0-9-]{1,60}$", description="Local Feather icon name.")
+    icon_color: Color | None = None
+    shape: Literal["rectangle", "rounded", "circle", "ellipse", "hexagon", "diamond", "chevron"] = "rectangle"
+
+    @model_validator(mode="after")
+    def check_icon(self):
+        if self.icon_color and not self.icon:
+            raise ValueError("Use icon_color only with an icon.")
+        if self.icon and (self.fit != "contain" or self.shape != "rectangle"):
+            raise ValueError("Use icons without masks or cropping.")
+        return self
+
     fit: Literal["contain", "cover"] = "contain"
     caption: str = Field("", max_length=120)
     alt_text: str = Field("", max_length=500)
 
 
-class BackgroundImage(Image, extra="forbid"):
+class BackgroundImage(SlideMedia):
+    gradient: Literal["none", "left", "right", "top", "bottom"] = "none"
+    opacity: float | None = Field(None, ge=0, le=1, description="Tint opacity, 0 to 1.")
     tone: Literal["auto", "dark", "light", "original"] = "auto"
 
     @model_validator(mode="after")
@@ -23,7 +58,6 @@ class BackgroundImage(Image, extra="forbid"):
 
 
 Label = Annotated[str, Field(min_length=1, max_length=60)]
-Color = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{6}$")]
 
 
 class PowerPointLayout(BaseModel, extra="forbid"):
@@ -31,6 +65,9 @@ class PowerPointLayout(BaseModel, extra="forbid"):
     brand_name: str | None = Field(None, min_length=1, max_length=100, description="Exact name from list_design_assets.brands.")
     heading_font: Label | None = None
     chart_colors: list[Color] | None = Field(None, min_length=1, max_length=8)
+    photo_style: Literal["original", "monochrome", "warm", "cool"] = "original"
+    credits_title: str = Field("Bildquellen", min_length=1, max_length=80)
+    image_credits: bool = Field(False, description="Append source slides as well as slide notes.")
     adaptive: bool = Field(True, description="Choose a composition for each slide. Templates keep their own layout.")
     footer: str = Field("", max_length=80)
     slide_numbers: bool = False
@@ -77,6 +114,8 @@ class PowerPointLayout(BaseModel, extra="forbid"):
     def check_source(self):
         if sum(bool(s) for s in (self.template_name, self.template_file_id, self.template_url)) > 1:
             raise ValueError("Choose one PowerPoint template source.")
+        if self.logo and (self.logo.search or self.logo.prompt or self.logo.icon):
+            raise ValueError("Use an uploaded logo or public logo URL.")
         if self.logo and self.logo.caption:
             raise ValueError("Use alt_text instead of a caption for a logo.")
         return self

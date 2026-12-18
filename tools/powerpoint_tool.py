@@ -1,6 +1,7 @@
 from io import BytesIO
 from json import dumps
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps
 from pptx import Presentation
@@ -15,7 +16,9 @@ from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.design_library import load_brand, load_powerpoint_template
 from utils.powerpoint_layout import columns, fit, gallery_regions, height, line_count, plan
-from utils.powerpoint_models import PowerPointLayout, SlideImage
+from utils.powerpoint_models import PowerPointLayout, SlideImage, Slide
+from utils.powerpoint_media import icon_data, attach_svg, media_options, provider_image
+from utils.powerpoint_photo import photo_style, focus_point
 from utils.powerpoint_design import legible, write_theme, luminance
 from utils.powerpoint_data import add_chart, add_table, paginate
 from utils.powerpoint_images import add_background, add_picture, background_stream, gallery_cells
@@ -304,9 +307,10 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
 
 
 def append_slides(deck, slides, style, request, url, quality_check=False, brand_logo=None):
-    cache = {}
-    backgrounds = {}
+    cache, backgrounds, focal, vectors, credits = {}, {}, {}, {}, {}
+    sources = {}
     total = 0
+    original_style = style
     if brand_logo and not style.logo:
         style = style.model_copy(update={"logo": SlideImage(id="brand", alt_text="Logo")})
         total = len(brand_logo)
@@ -315,16 +319,59 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
     else:
         cached_logo = None
 
+    def key_for(image):
+        return (image.id, image.url, image.search, image.prompt, getattr(image, "icon", None),
+                getattr(image, "icon_color", None), image is style.logo and style.photo_style != "original")
+
+    all_media = [img for s in slides for img in (s.background_image, s.image, *s.images) if img]
+    if len({im.prompt for im in all_media if im.prompt}) > 4 or len({im.search for im in all_media if im.search}) > 12:
+        raise ValueError("Use at most four distinct generation prompts and twelve photo searches per request.")
+
+    if any(img.prompt or img.search for img in all_media):
+        available = media_options()
+        if any(img.prompt for img in all_media) and not available["image_generation"]:
+            raise ValueError("Image generation is disabled. Supply an image ID or public HTTPS URL.")
+        if any(img.search for img in all_media) and available["photo_provider"] == "off":
+            raise ValueError("Photo search is disabled. Supply an image ID or public HTTPS URL.")
+
     def load(image):
         nonlocal total
-        key = image.id, image.url
+        key = key_for(image)
         if key not in cache:
-            data = _load_image(image, request, url)
-            total += len(data[0].getbuffer())
+            if getattr(image, "icon", None):
+                color = image.icon_color or legible(style.accent_color or "087B73",
+                                                    style.background_color or "FFFFFF", style.text_color)
+                stream, vectors[key] = icon_data(image.icon, color)
+                size = (384, 384)
+                credits[key] = "Feather Icons (MIT) https://feathericons.com"
+            else:
+                if image.search or image.prompt:
+                    stream, credits[key] = provider_image(image)
+                    check_image(stream)
+                    with Image.open(stream) as photo:
+                        size = photo.size
+                else:
+                    stream, size = _load_image(image, request, url)
+                    if image.url:
+                        parts = urlsplit(image.url)
+                        credits[key] = "https://" + parts.hostname + parts.path
+                if image is not style.logo:
+                    stream = photo_style(stream, style.photo_style)
+            total += len(stream.getbuffer())
             if total > MAX_DOWNLOAD:
                 raise ValueError("Embedded images exceed 32 MiB.")
-            cache[key] = data
+            cache[key] = stream, size
         return cache[key]
+
+    def focus(image):
+        if image.focus or not image.smart_crop or "alignment" in image.model_fields_set:
+            return image.focus
+        if hasattr(image, "fit") and image.fit != "cover" and image.shape != "circle":
+            return None
+        key = key_for(image)
+        if key not in focal:
+            focal[key] = focus_point(load(image)[0])
+        return focal[key]
 
     dimensions = deck.slide_width, deck.slide_height
     expected = []
@@ -395,14 +442,16 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
             if spec.background_image:
                 bg = spec.background_image
                 tone = bg.tone
+                text = "102D40"
                 if tone == "auto":
-                    text = "102D40"
                     if not style.uses_template:
                         text = (page_style.background_color or "FFFFFF") if cover else (style.text_color or "102D40")
                     tone = "original" if style.uses_template else "dark" if luminance(text) > .35 else "light"
-                key = (bg.id, bg.url, bg.alignment, tone)
+                foreground = text if bg.tone == "auto" and not style.uses_template else None
+                key = (key_for(bg), bg.alignment, tone, focus(bg), bg.gradient, bg.opacity, foreground)
                 if key not in backgrounds:
-                    prepared = background_stream(load(bg), dimensions, bg.alignment, tone)
+                    prepared = background_stream(load(bg), dimensions, bg.alignment, tone, focus(bg),
+                                                 bg.gradient, bg.opacity, foreground)
                     total += len(prepared.getbuffer())
                     if total > MAX_DOWNLOAD:
                         raise ValueError("Images and prepared backgrounds exceed 32 MiB.")
@@ -411,9 +460,25 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
             for i, image in enumerate(images):
                 role = f"picture {i + 1}"
                 slot = slots[i] if slots else None
-                picture = add_picture(slide, image, load(image), regions[i], slot, bool(spec.images), style)
+                picture = add_picture(slide, image, load(image), regions[i], slot, bool(spec.images), style, focus(image))
+                if image.icon:
+                    attach_svg(slide, picture, vectors[key_for(image)])
+                    if not image.alt_text:
+                        picture._element.nvPicPr.cNvPr.set("descr", image.icon)
                 if expected:
                     expected[-1].pictures[picture.shape_id] = (regions[i], picture.is_placeholder)
+            refs = []
+            for item in (spec.background_image, *images):
+                if not item:
+                    continue
+                credit = credits.get(key_for(item), "")
+                if item.credit:
+                    credit = item.credit + (" · " + credit if credit else "")
+                if credit and credit not in refs:
+                    refs.append(credit)
+                    sources.setdefault(credit, []).append(number)
+            if refs:
+                slide.notes_slide.notes_text_frame.text = "\n\n".join(filter(None, (spec.notes, "\n".join(refs))))
             if style.logo:
                 role = "logo"
                 badge = add_picture(slide, style.logo, cached_logo or load(style.logo), logo_bounds)
@@ -422,4 +487,18 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
         except (ValueError, OSError, SyntaxError) as error:
             reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
             raise ValueError(f"Slide {number} image ({role}): {reason}") from None
+    if style.image_credits and sources:
+        entries = [f"{', '.join(map(str, pages))}   {credit}" for credit, pages in sources.items()]
+        extra = []
+        batch = 5 if all(len(entry) < 80 for entry in entries) else 4
+        for i in range(0, len(entries), batch):
+            group = entries[i:i+batch]
+            if any(len(entry) > 400 for entry in group):
+                raise ValueError("Shorten source URLs or omit image_credits to keep credits in notes only.")
+            extra.append(Slide(title=style.credits_title, bullets=group, composition="list" if style.adaptive and not style.uses_template else "auto"))
+        extra = paginate(extra, style)
+        if len(deck.slides) + len(extra) > 100:
+            raise ValueError("Image credits exceed the 100-slide limit.")
+        expected.extend(append_slides(deck, extra, original_style.model_copy(update={"image_credits": False}),
+                                      request, url, quality_check, brand_logo))
     return expected

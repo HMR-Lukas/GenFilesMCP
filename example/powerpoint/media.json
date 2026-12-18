@@ -1,0 +1,73 @@
+{
+  "file_name": "Bergwelten_Medien",
+  "layout": {
+    "preset": "sustainability",
+    "photo_style": "original",
+    "image_credits": true,
+    "footer": "Bergwelten",
+    "slide_numbers": true
+  },
+  "quality_check": true,
+  "output_format": "both",
+  "slides": [
+    {
+      "title": "Bergwelten",
+      "subtitle": "Ein Tag mit der Kamera am See",
+      "background_image": {
+        "url": "https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=1200&q=80",
+        "gradient": "left",
+        "opacity": 0.78
+      }
+    },
+    {
+      "title": "Der See gibt den Rahmen vor",
+      "text": "Am frühen Morgen ist die Wasseroberfläche oft ruhig. Vom Ufer aus lassen sich die Berghütte und ihre Spiegelung gemeinsam ins Bild setzen.",
+      "image": {
+        "url": "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1200&q=80",
+        "fit": "cover",
+        "shape": "rounded",
+        "alt_text": "Hütte am Bergsee"
+      }
+    },
+    {
+      "title": "Drei Dinge für den Fototag",
+      "images": [
+        {
+          "icon": "camera",
+          "caption": "Kamera und Ersatzakku",
+          "width_cm": 4.7
+        },
+        {
+          "icon": "map",
+          "caption": "Karte mit Fotostandorten",
+          "width_cm": 4.7
+        },
+        {
+          "icon": "sun",
+          "caption": "Sonnenschutz",
+          "width_cm": 4.7
+        }
+      ],
+      "gallery_columns": 3
+    },
+    {
+      "title": "Licht im Wald",
+      "image": {
+        "url": "https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=1200&q=80",
+        "shape": "circle",
+        "alt_text": "Licht fällt durch die Baumkronen"
+      },
+      "text": "Am Mittag lenken helle Flecken zwischen den Bäumen den Blick. Ein Schritt zur Seite kann reichen, um die Sonne hinter einem Stamm zu verstecken."
+    },
+    {
+      "title": "Am Gipfel",
+      "background_image": {
+        "url": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1200&q=80",
+        "gradient": "bottom",
+        "tone": "dark",
+        "opacity": 0.82
+      },
+      "subtitle": "Die letzte Aufnahme gehört dem Abendlicht."
+    }
+  ]
+}

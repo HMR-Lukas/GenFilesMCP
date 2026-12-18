@@ -13,6 +13,7 @@ from pptx.shapes.picture import Picture
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Pt
+from utils.powerpoint_design import luminance
 
 
 def template_signature(layout):
@@ -141,12 +142,34 @@ def _check_data(shape, number, centers, warnings, skipped):
             warnings.append({"code": "check_slide_chart_labels", **target, "examples": missing[:5]})
 
 
+def _photo_sample(slide, skipped):
+    """Sample an uncropped embedded background only. Ignore template art and external links."""
+    from io import BytesIO
+    from PIL import Image
+
+    fills = slide._element.xpath("./p:cSld/p:bg/p:bgPr/a:blipFill")
+    if len(fills) != 1 or fills[0].find(qn("a:srcRect")) is not None:
+        return None
+    try:
+        rel = fills[0].find(qn("a:blip")).get(qn("r:embed"))
+        with Image.open(BytesIO(slide.part.related_part(rel).blob), formats=["JPEG", "PNG"]) as source:
+            if source.width*source.height <= 6_000_000:
+                return source.resize((160, 90)).convert("RGB")
+    except (ValueError, KeyError, OSError, AttributeError, SyntaxError, Image.DecompressionBombError):
+        pass
+    skipped.append("background_contrast_unverified")
+    return None
+
+
 def _rendered_warnings(deck, slide, number, page, warnings, skipped):
     """Map unique rendered words back to their text boxes in slide coordinates."""
     width, height, words = page
     if len(words) > 1500 or not width or not height or len(slide.shapes) > 150:
         skipped.append("slide_word_limit")
         return
+    photo = _photo_sample(slide, skipped)
+    inks = {}
+    low_contrast = set()
     source_words = Counter()
     owners = {}
     for shape in slide.shapes:
@@ -155,6 +178,10 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
         bounds = (shape.left, shape.top, shape.width, shape.height)
         if None in bounds:
             continue
+        if photo is not None and not shape._element.xpath("./p:spPr/a:solidFill"):
+            colors = set(shape._element.xpath("./p:txBody/a:p/a:pPr/a:defRPr/a:solidFill/a:srgbClr/@val"))
+            if len(colors) == 1 and re.fullmatch(r"[a-fA-F0-9]{6}", next(iter(colors))):
+                inks[shape.shape_id] = luminance(colors.pop())
         for token in shape.text.split():
             if len(token) >= 3:
                 source_words[token] += 1
@@ -171,6 +198,15 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
         if source_words[token] != 1 or counts[token] != 1:
             continue
         sid, (left, top, w, h) = owners[token]
+        if sid in inks:
+            dim = 0
+            for fraction in (.2, .5, .8):
+                ix = min(159, max(0, int(160*(x+fraction*(right-x))/width)))
+                iy = min(89, max(0, int(45*(y+bottom)/height)))
+                bg = luminance(bytes(photo.getpixel((ix, iy))).hex())
+                dim += (max(bg, inks[sid])+.05)/(min(bg, inks[sid])+.05) < 3
+            if dim >= 2:
+                low_contrast.add(sid)
         # Ignore font ascenders and descenders just outside the text frame.
         if (x * sx < left - Pt(4) or right * sx > left + w + Pt(4) or
                 not top - Pt(2) <= (y + bottom) * sy / 2 <= top + h + Pt(2)):
@@ -181,6 +217,8 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
                     min(base, bottom) - y > .35 * min(base - oy, bottom - y)):
                 overlap.add(tuple(sorted((sid, other))))
         active.append((sid, x, y, right, bottom))
+    for sid in sorted(low_contrast)[:20]:
+        warnings.append({"code": "possible_low_photo_contrast", "slide": number, "shape_id": sid})
     for sid in sorted(overflow):
         warnings.append({"code": "rendered_text_overflow", "slide": number, "shape_id": sid})
     for sid, other in sorted(overlap)[:20]:

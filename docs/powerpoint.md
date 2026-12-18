@@ -248,6 +248,40 @@ Beispiel für `body`. Den Wert von `attached_images[].img_id` aus `chat_context`
 
 Alternativ ist `image.url` für direkte öffentliche HTTPS-Bildlinks möglich. Ohne Stichpunkte steht die gesamte Inhaltsfläche zur Verfügung. Mit `width_cm` lässt sich die Breite begrenzen, mit `alignment` die Ausrichtung wählen (`left`, `center`, `right`). Das Budget von 32 MiB umfasst die geladenen Bilder und vorbereiteten Hintergründe. Wiederholte Quellen werden pro Auftrag einmal geladen.
 
+## Fotos, Icons und Bildquellen
+
+Das [Beispiel Bergwelten](../example/powerpoint/media.json) verwendet vier öffentliche Fotos und drei lokale Icons. Es benötigt keine API-Schlüssel.
+
+> Erstelle eine Präsentation über Naturfotografie mit meinen hochgeladenen Bildern. Nutze das erste Foto als Titelhintergrund mit einem dunklen Verlauf von links, das zweite als kreisrundes Bild rechts neben dem Text und das dritte mit abgerundeten Ecken. Ergänze eine Folie mit den lokalen Icons camera, map und sun mit kurzen Beschriftungen. Erstelle PPTX und PDF mit Qualitätsprüfung.
+
+Verwende je Bild genau eine Quelle. `id` wählt ein hochgeladenes Bild, `url` einen direkten öffentlichen HTTPS-Link. Die weiteren Quellen sind optional.
+
+| Funktion | Verwendung |
+|---|---|
+| Lokale Icons | `list_powerpoint_media` durchsucht 287 [Feather-Icons](https://github.com/feathericons/feather) nach englischen Namen. `{"icon":"camera","icon_color":"085E58","width_cm":4}` erzeugt SVG und PNG-Fallback. Die [MIT-Lizenz](../src/feather.json) ist im SVG enthalten. |
+| Bildform | `image.shape` unterstützt `rectangle`, `rounded`, `circle`, `ellipse`, `hexagon`, `diamond` und `chevron`. Der Kreis verwendet einen quadratischen Ausschnitt. Die Form bleibt in PowerPoint bearbeitbar. |
+| Fokus | `fit: "cover"` und Hintergründe verwenden lokale Gesichtserkennung sowie Kontrast und Konturen als Hinweise auf das Motiv. `focus: [0.8, 0.3]` zielt auf 80 % der Breite und 30 % der Höhe. Explizites `alignment` oder `smart_crop: false` schaltet die automatische Wahl aus. |
+| Farbwirkung | `layout.photo_style` wählt `original`, `warm`, `cool` oder `monochrome`. Logos und Icons bleiben unverändert. |
+| Verlauf | `background_image.gradient` bestimmt die stärker getönte Seite mit `left`, `right`, `top` oder `bottom`. `opacity` reicht von 0 bis 1. Ohne Angabe schätzt der Generator die nötige Tönung anhand von Farbproben. Mit `tone: "original"` bleibt die Tönung aus. |
+| Bildnachweis | `credit` ergänzt einen eigenen Hinweis. Quellen erscheinen in den Foliennotizen. `layout.image_credits: true` fügt auch sichtbare Quellenfolien an. `layout.credits_title` bestimmt deren Titel. URL-Parameter und Fragmente entfallen. Prüfe Urheber, Lizenz und erforderliche Angaben vor der Veröffentlichung. |
+
+Die PDF-Prüfung meldet mit `possible_low_photo_contrast` schwachen Kontrast an Stichproben hinter eindeutig zuordenbaren Wörtern mit direkter RGB-Farbe. Sie deckt komplexe Vorlagengrafiken und alle möglichen Bildbereiche nicht vollständig ab. Bei einer Warnung den Verlauf ändern oder die Tönung verstärken.
+
+### Externe Anbieter aktivieren
+
+Standardmäßig bleiben Suche und KI-Bilder aus. Für die Bildsuche eine Einstellung in der lokalen Compose-Datei `.env` wählen. Für die optionale KI-Erzeugung beide KI-Variablen setzen. Keine Schlüssel in Chatnachrichten, Vorlagen oder Versionskontrolle hinterlegen.
+
+| Variable | Wert |
+|---|---|
+| `GENFILES_PHOTO_PROVIDER` | `off`, `openverse` für als CC0 gekennzeichnete Bilder oder `pexels` |
+| `GENFILES_PEXELS_KEY` | API-Schlüssel für Pexels |
+| `GENFILES_IMAGE_MODEL` | [OpenAI-Bildmodell](https://developers.openai.com/api/reference/resources/images/methods/generate) mit Base64-Ausgabe |
+| `GENFILES_IMAGE_API_KEY` | Separater Schlüssel für die kostenpflichtige Bildgenerierung |
+
+Übernimm die Änderung mit `docker compose -f docker-compose.yml -f compose.dev.yaml up -d --build genfiles-mcp`. Prüfe danach mit `list_powerpoint_media` die verfügbaren Funktionen. Die Aktivierung gilt für alle Nutzer des Dienstes. Beachte Anbieterlimits und Kosten. Der Generator überträgt den Inhalt von `search` oder `prompt` an den jeweiligen Dienst. Verwende nur freigegebene, allgemeine Begriffe. Die Anbieter erhalten keine Open-WebUI-Zugangsdaten. Direkte Bild-URLs werden unabhängig von dieser Einstellung abgerufen.
+
+`{"search":"mountain lake"}` sucht ein Foto. `{"prompt":"A wide illustration of a mountain lake at dawn"}` erzeugt auf ausdrücklichen Wunsch ein Bild. Pro Präsentation sind maximal zwölf verschiedene Suchanfragen und vier unterschiedliche KI-Aufträge möglich. Wiederholte Anfragen verwenden das gleiche Bild. Vorschau und Bearbeitung bestehender Dateien verwenden keine neuen Such- oder Generierungsaufträge.
+
 ## Phase 8 – Galerien und Hintergrundbilder
 
 Für ein Einzelbild mit optionalen Stichpunkten dient `image`. Für zwei bis sechs Fotos auf einer eigenen Folie dient `images`. Jedes Foto braucht genau eine Quelle. Bildunterschrift und Alternativtext gehören zum jeweiligen Bildobjekt.
@@ -263,9 +297,9 @@ Für ein Einzelbild mit optionalen Stichpunkten dient `image`. Für zwei bis sec
 }
 ```
 
-- `contain` zeigt standardmäßig das vollständige Foto. `cover` füllt den Rahmen proportional. Dabei wird oben und unten mittig zugeschnitten. Bei horizontalem Zuschnitt bestimmt `alignment`, welcher Teil sichtbar bleibt. Der Zuschnitt lässt sich in PowerPoint ändern.
+- `contain` zeigt standardmäßig das vollständige Foto. `cover` füllt den Rahmen proportional. Ohne explizite Ausrichtung bestimmt die lokale Motiverkennung den sichtbaren Ausschnitt. Der Zuschnitt lässt sich in PowerPoint ändern.
 - `gallery_columns` wählt eine bis drei Spalten mit maximal drei Zeilen. Ohne Angabe verwendet das Raster für zwei und vier Bilder zwei Spalten, sonst drei. Passende Bildplatzhalter oder Inhaltsfelder der Vorlage haben Vorrang. Die Bilder folgen der Platzhalterreihenfolge. Kurze Bildunterschriften verwenden.
-- `background_image` erzeugt einen echten Folienhintergrund. Beispiel für eine Titelfolie mit heller Schrift ist `{"title":"Bergwelten","background_image":{"id":"foto-1","tone":"dark"}}`. Mit `light` wird der Hintergrund aufgehellt, mit `original` bleibt die Helligkeit erhalten. Bei `auto` bleibt sie mit Vorlage ebenfalls erhalten. Im Standarddesign werden Titelhintergründe abgedunkelt und Inhaltshintergründe aufgehellt. Der Hintergrund wird für gleichmäßigen PDF-Export vorab auf das Folienformat zugeschnitten und als JPEG eingebettet. Für einen anderen Ausschnitt die Folie mit der Originalquelle neu erzeugen.
+- `background_image` erzeugt einen echten Folienhintergrund. Beispiel für eine Titelfolie mit heller Schrift ist `{"title":"Bergwelten","background_image":{"id":"foto-1","tone":"dark"}}`. Mit `light` wird der Hintergrund aufgehellt, mit `original` bleibt die Helligkeit erhalten. Bei `auto` bleibt sie mit Vorlage ebenfalls erhalten. Ohne Vorlage richtet sich die Tönung nach der Textfarbe. Der Hintergrund wird für gleichmäßigen PDF-Export vorab auf das Folienformat zugeschnitten und als JPEG eingebettet. Für einen anderen Ausschnitt die Folie mit der Originalquelle neu erzeugen.
 - `quality_check` meldet mögliche Verzerrungen unter `picture_aspect_ratio` und `background_aspect_ratio`. Der Vorlagenabgleich meldet abweichende Bildrahmen unter `template_picture_bounds`. Die Vorschau auf abgeschnittene Motive und ausreichenden Kontrast prüfen.
 
 Die [Beispielanfrage Bergwelten](../src/powerpoint_examples/phase8.json) verwendet sechs öffentliche Bildlinks. Sie benötigt Internetzugriff.

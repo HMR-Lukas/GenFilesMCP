@@ -42,6 +42,13 @@ class AddSlide(BaseModel, extra="forbid"):
     content: Slide
     position: Index | None = None
 
+    @model_validator(mode="after")
+    def stable_sources(self):
+        for img in (self.content.image, self.content.background_image, *self.content.images):
+            if img and (img.search or img.prompt):
+                raise ValueError("Use an existing image for edit previews.")
+        return self
+
 
 class SlideTarget(BaseModel, extra="forbid"):
     slide: Index
@@ -73,6 +80,8 @@ class PictureEdit(SlideTarget):
 
     @model_validator(mode="after")
     def fixed_frame(self):
+        if self.image.prompt or self.image.search or self.image.icon or self.image.credit:
+            raise ValueError("Replace pictures using a stable image ID or URL. Edit credits in notes.")
         if self.image.caption or self.image.width_cm:
             raise ValueError("Picture replacement uses the existing frame. Edit captions separately.")
         return self

@@ -54,6 +54,9 @@ RUN groupadd -r app \
     && install -d -o app -g app /home/app/.genfiles \
     && chown -R app:app /app
 
+# Verify native graphics dependencies before replacing the running server.
+RUN .venv/bin/python -c "import cv2, cairosvg; assert not cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml').empty()"
+
 # Set HOME and switch to the unprivileged user for runtime
 ENV HOME=/home/app
 ENV GENFILES_OFFLINE_PDF=1 PYTHONDONTWRITEBYTECODE=1 XDG_CACHE_HOME=/tmp/cache

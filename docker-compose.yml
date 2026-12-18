@@ -19,6 +19,10 @@ services:
       - design-library:/home/app/.genfiles
     environment:
       - DESIGN_QUOTA_MIB=${DESIGN_QUOTA_MIB:-128}
+      - GENFILES_PHOTO_PROVIDER=${GENFILES_PHOTO_PROVIDER:-off}
+      - GENFILES_PEXELS_KEY=${GENFILES_PEXELS_KEY:-}
+      - GENFILES_IMAGE_MODEL=${GENFILES_IMAGE_MODEL:-}
+      - GENFILES_IMAGE_API_KEY=${GENFILES_IMAGE_API_KEY:-}
       - ENABLE_CREATE_KNOWLEDGE=false    # true/false
       - KNOWLEDGE_COLLECTION_NAME=My Generated Files  # base name for generated files knowledge collections
       - OWUI_URL=http://open-webui:8080  # default name and port for OWUI with docker: http://open-webui:8080

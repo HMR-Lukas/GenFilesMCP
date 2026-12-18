@@ -14,7 +14,8 @@ from pptx.util import Inches
 
 from tools.powerpoint_tool import append_slides, _load_image
 from utils.file_limits import MAX_EXPANDED, check_office
-from utils.powerpoint_images import picture_geometry
+from utils.powerpoint_images import picture_geometry, mask_picture
+from utils.powerpoint_photo import focus_point
 from utils.powerpoint_models import PowerPointLayout
 from utils.powerpoint_design import read_theme
 from utils.brand import logo_png
@@ -109,7 +110,11 @@ def _replace_picture(slide, shape, spec, request, url):
     if old != rid and not any(old in node.attrib.values() for node in slide._element.iter()):
         slide.part.drop_rel(old)
     bounds = (shape.left, shape.top, shape.width, shape.height)
-    frame, crop = picture_geometry(spec, size, bounds)
+    focus = spec.focus
+    if not focus and spec.smart_crop and "alignment" not in spec.model_fields_set and (spec.fit == "cover" or spec.shape == "circle"):
+        focus = focus_point(stream)
+    frame, crop = picture_geometry(spec, size, bounds, focus)
+    mask_picture(shape, spec.shape)
     if frame != bounds:
         shape.left, shape.top, shape.width, shape.height = frame
     shape.crop_left, shape.crop_top, shape.crop_right, shape.crop_bottom = crop

@@ -12,6 +12,7 @@ from fastmcp.server.dependencies import get_http_headers
 # Utilities
 from utils.office_export import export_uploaded_pdf, inspect_uploaded
 from utils.brand import Brand
+from utils.powerpoint_media import media_options
 from utils.design_library import list_assets, save_asset, session_owner, delete_asset
 from utils.logger import configure_logging, get_logger
 configure_logging()
@@ -95,6 +96,13 @@ if MCP_TRANSPORT == "streamable-http":
 
 
 ExcelExample = Literal["quote", "invoice", "budget", "project"]
+
+
+@mcp.tool(name="list_powerpoint_media", title="Search local icons and check image providers")
+def list_powerpoint_media(query: str = "") -> dict:
+    """Find offline SVG icons by English name and check available photo and AI image providers.
+    Omit query for all names. No network request or generation is performed."""
+    return media_options(query)
 
 
 @mcp.tool(name="list_design_assets", title="List templates and fonts")
