@@ -3,6 +3,7 @@ from io import BytesIO
 from math import ceil
 
 from PIL import Image, ImageOps
+from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_AUTO_SIZE
 from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
@@ -49,7 +50,7 @@ def picture_geometry(spec, size, bounds):
     return (x, y, w, h), crop
 
 
-def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
+def add_picture(slide, spec, data, bounds, slot=None, gallery=False, style=None):
     stream, size = data
     left, top, available, space = bounds
     caption_height = Pt(29) if gallery else Inches(0.65)
@@ -63,6 +64,9 @@ def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
     else:
         picture = slide.shapes.add_picture(stream, x, y, w, h)
     picture.crop_left, picture.crop_top, picture.crop_right, picture.crop_bottom = crop
+    if style and style.theme and style.theme.frame:
+        picture.line.color.rgb = RGBColor.from_string(style.accent_color)
+        picture.line.width = Pt(1.25)
     if spec.alt_text:
         picture._element.nvPicPr.cNvPr.set("descr", spec.alt_text)
     if spec.caption:
@@ -75,6 +79,10 @@ def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
         for paragraph in frame.paragraphs:
             paragraph.alignment = PP_ALIGN.CENTER
             paragraph.font.size = Pt(16)
+            if style and style.text_color:
+                paragraph.font.color.rgb = RGBColor.from_string(style.text_color)
+            if style and style.font_name:
+                paragraph.font.name = style.font_name
     return picture
 
 

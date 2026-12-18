@@ -11,6 +11,7 @@ from fastmcp.server.dependencies import get_http_headers
 
 # Utilities
 from utils.office_export import export_uploaded_pdf, inspect_uploaded
+from utils.brand import Brand
 from utils.design_library import list_assets, save_asset, session_owner, delete_asset
 from utils.logger import configure_logging, get_logger
 configure_logging()
@@ -111,13 +112,16 @@ def list_design_assets(excel_example: ExcelExample | None = None) -> dict:
 if MCP_TRANSPORT == "streamable-http" and not OWUI_API_KEY:
     @mcp.tool(name="save_design_asset", title="Save a personal template or font")
     def save_design_asset(file_id: str | None = None, file_name: str | None = None,
-                          google_font: str | None = None, template_url: str | None = None) -> dict:
+                          google_font: str | None = None, template_url: str | None = None,
+                          brand: Brand | None = None, logo_file_id: str | None = None) -> dict:
         """Save a trusted upload (file_id and file_name with .pptx/.potx/.docx/.json/.ttf/.otf)
         or a user-provided public HTTPS template_url with a .pptx/.potx file_name,
         or a Google Fonts family (google_font only) for reuse. Only on user request.
+        For a shared visual identity across Office formats pass brand, a .brand.json file_name
+        and optional uploaded logo_file_id. Select the saved file with layout.brand_name.
         Excel designs use .excel.json. Return exact names for layout.template_name, font_name or heading_font.
         """
-        return save_asset(build_request_context(), OWUI_URL, file_id, file_name, google_font, template_url)
+        return save_asset(build_request_context(), OWUI_URL, file_id, file_name, google_font, template_url, brand, logo_file_id)
 
 
     @mcp.tool(name="delete_design_asset", title="Delete a personal design file",

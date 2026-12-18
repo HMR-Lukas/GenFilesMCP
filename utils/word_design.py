@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 Color = Annotated[str, Field(pattern=r"^#?[0-9a-fA-F]{6}$", description="Six-digit RGB hex color")]
 Size = Annotated[float, Field(gt=0, le=144, allow_inf_nan=False)]
@@ -79,6 +79,8 @@ class WordLayout(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     preset: Literal["report", "classic", "modern", "editorial", "minimal"] = "classic"
+    brand_name: FontName | None = None
+    _brand_logo: bytes | None = PrivateAttr(None)
     watermark: Watermark | None = None
     template_name: FontName | None = Field(None, description="Exact .docx or .json name from list_design_assets. Omit template_file_id.")
     template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$",

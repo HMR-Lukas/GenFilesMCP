@@ -6,9 +6,32 @@
 
 Die [Beispielanfrage](../example/powerpoint/report.json) lässt sich direkt als `body` von `generate_powerpoint` verwenden. Sie benötigt keine externen Bilder. `output_format: "both"` liefert PPTX und PDF. Die PDF-Prüfung mit `quality_check: true` vergleicht auch die Texte einzelner Tabellenzellen und sichtbare Kategorien von Diagrammen. Die grafisch dargestellten Werte prüft sie nicht.
 
-Ohne Vorlage stehen über `layout.preset` die Designs `report` (Standard), `editorial`, `minimal` und `classic` zur Wahl. Eine Vorlage hat Vorrang. Mit `layout.footer` und `layout.slide_numbers` erhalten Inhaltsfolien eine Fußzeile und eine dynamische Foliennummer.
+Ohne Vorlage wählt `layout.preset` das Design. Der Standard ist `report`, für ältere Präsentationen gibt es `classic`. Mit `layout.footer` und `layout.slide_numbers` erhalten Inhaltsfolien eine Fußzeile und eine dynamische Foliennummer.
 
 Kombiniere `text` für Fließtext oder `bullets` für Stichpunkte mit einem einzelnen `image`, `chart` oder einer `table`. Das Feld `visual_side` auf der Folie legt die Seite des Bildes, des Diagramms oder der Tabelle fest. Mit `left` oder `right` legst du die Platzierung fest. Lässt du das Feld weg, kann der Generator die Seite wechseln.
+
+## Design und Marke
+
+| `layout.preset` | Gestaltung |
+|---|---|
+| `corporate` | Marineblau und Weiß, klare Überschriften und breite Linie |
+| `luxury` | Warme Elfenbeintöne, feine Linien, Serifentitel und gerahmte Bilder |
+| `minimal` | Weiß, Schiefergrau und großzügige Absatzabstände |
+| `technology` | Indigoblau, kühle Hintergründe und vertikaler Akzent |
+| `dark` | Dunkle Folien mit hellen Texten, türkisfarbenen Akzenten und gedämpften Tabellenlinien |
+| `editorial` | Caladea, Terrakotta und cremefarbenes Papier |
+| `industrial` | Kompakte Abstände, Orange, Stahlgrau und gerahmte Bilder |
+| `healthcare` | Petrol und helle Blautöne |
+| `sustainability` | Waldgrün, Naturtöne und Serifentitel |
+| `creative` | Violett und Koralle mit kräftigem Akzent |
+| `academic` | Liberation Serif, Bordeaux und feine Linien |
+| `sales` | Rot und Marineblau, kompakte Abstände |
+
+> Erstelle eine Präsentation über die Entwicklung unseres Kaffeeabsatzes im Design dark. Verwende Beispieldaten, ein Ringdiagramm, ein Säulendiagramm und eine Preistabelle. Liefere PPTX und PDF mit Qualitätsprüfung.
+
+Eine [gemeinsame Marke](design-library.md#office-brand-profiles) ergänzt das Design. Verwende beispielsweise `{"preset":"luxury","brand_name":"Coffee.brand.json"}` als `layout`. Die Namen stehen in `list_design_assets` unter `powerpoint_presets` und `brands`. Direkte Angaben zu `heading_font`, `font_name`, `text_color`, `accent_color`, `chart_colors` und `logo` haben Vorrang vor den entsprechenden Markenwerten. Farben im PowerPoint-Aufruf bestehen aus sechs Hexadezimalstellen ohne #. Die Palette umfasst bis zu acht Farben. Eine eigene Diagrammpalette hat Vorrang vor der Akzentfarbe.
+
+Für neue Präsentationen schreibt der Generator die Schriftpaare und die ersten sechs Diagrammfarben ins PowerPoint-Design. Bei einer PPTX- oder POTX-Vorlage bleibt der Master erhalten. Ein Preset entfällt dann. Angegebene Markenwerte oder direkte Einstellungen gelten für die erzeugten Elemente. Für ein unverändertes Vorlagendesign genügt die Vorlage allein.
 
 ## Automatische Layoutauswahl
 

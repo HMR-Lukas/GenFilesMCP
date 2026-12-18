@@ -13,10 +13,11 @@ from pptx.util import Inches, Pt
 
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
-from utils.design_library import load_powerpoint_template
+from utils.design_library import load_brand, load_powerpoint_template
 from utils.powerpoint_layout import columns, fit, gallery_regions, height, line_count, plan
-from utils.powerpoint_models import PowerPointLayout
-from utils.powerpoint_data import add_chart, add_table, paginate, contrast
+from utils.powerpoint_models import PowerPointLayout, SlideImage
+from utils.powerpoint_design import legible, write_theme, luminance
+from utils.powerpoint_data import add_chart, add_table, paginate
 from utils.powerpoint_images import add_background, add_picture, background_stream, gallery_cells
 from utils.powerpoint_template import choose_layout, template_slide
 from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
@@ -58,15 +59,25 @@ def _style_slide(slide, spec, cover, style):
     bar.fill.solid()
     bar.fill.fore_color.rgb = accent
     bar.line.fill.background()
+    if style.theme:
+        rule = style.theme.rule
+        width, thickness = {"short": (77, 5), "block": (122, 10), "fine": (858, 1.5),
+                            "full": (858, 4), "vertical": (6, 62)}[rule]
+        bar.width, bar.height = Pt(width), Pt(thickness)
+        if rule == "vertical":
+            bar.left = Pt(27)
+            bar.top = Pt(35 if not cover else 144)
+        if cover:
+            bar.fill.fore_color.rgb = RGBColor.from_string(legible(str(accent), str(ink), str(paper)))
     if style.adaptive:
         return
     if cover:
-        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 50, paper, style.font_name, True)
-        subtitle_color = paper if contrast(ink) == contrast(accent) else accent
+        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 50, paper, style.heading_font or style.font_name, True)
+        subtitle_color = RGBColor.from_string(legible(str(accent), str(ink), str(paper)))
         _text(slide.placeholders[1], spec.subtitle, (0.6, 4.3, 12.13, 1.7), 24, subtitle_color, style.font_name)
     else:
         _text(slide.shapes.title, spec.title, (0.6, 0.45, 12.13, 1.2),
-              35 if len(spec.title) < 48 else 28, ink, style.font_name, True)
+              35 if len(spec.title) < 48 else 28, ink, style.heading_font or style.font_name, True)
 
 
 def _footer(slide, style, number, width, height):
@@ -135,7 +146,7 @@ def _compose(slide, spec, style, layout, cover):
         size = fit(value, width, h, maximum, minimum, gap)
         if height(value, width, size, gap) > h + 2:
             raise ValueError(f"Shorten the text on '{spec.title}' or use automatic pagination.")
-        _text(shape, value, tuple(p/72 for p in rect), size, color, style.font_name, bold)
+        _text(shape, value, tuple(p/72 for p in rect), size, color, (style.heading_font if shape == title else None) or style.font_name, bold)
         frame = shape.text_frame
         frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
         if shape == title:
@@ -159,19 +170,32 @@ def _compose(slide, spec, style, layout, cover):
 
     def body(value, rect, maximum, **options):
         shape = slide.placeholders[1] if spec.bullets and not slide.placeholders[1].text else slide.shapes.add_textbox(0, 0, 0, 0)
-        box(shape, value, rect, maximum, bullet=bool(spec.bullets), gap=10, **options)
+        gap = style.theme.gap if style.theme else 10
+        if height(value, rect[2] - 35, 18, gap) > rect[3]:
+            gap = 10
+        box(shape, value, rect, maximum, bullet=bool(spec.bullets), gap=gap, **options)
 
     def region(*values):
         return tuple(Pt(n) for n in values)
 
     if cover:
-        center = name == "centered"
+        center = name == "centered" or (name == "hero" and spec.composition == "auto"
+                                       and style.preset in ("luxury", "academic"))
         y = 222 if name == "divider" else 140
         if not spec.subtitle:
             y = 160
         if center:
-            bar.left = Pt(442)
-        bar.top = Pt(y-18)
+            bar.left = (Inches(13.333)-bar.width)//2
+        if style.theme and style.theme.rule == "vertical":
+            if center:
+                bar.width, bar.height, bar.left = Pt(65), Pt(6), Pt(447)
+                bar.top = Pt(y-18)
+            else:
+                bar.top = Pt(y)
+        else:
+            bar.top = Pt(y-18)
+        if style.theme and style.theme.rule == "block" and not center:
+            bar.left, bar.top, bar.width, bar.height = 0, 0, Pt(21), Pt(540)
         title_h = 165 if spec.subtitle else 230
         if spec.subtitle:
             points = fit(spec.title, 858, title_h, 58 if name == "divider" else 50)
@@ -179,7 +203,7 @@ def _compose(slide, spec, style, layout, cover):
         box(title, spec.title, (50, y, 858, title_h), 58 if name == "divider" else 50,
             paper, True, center, not spec.subtitle, minimum=16)
         if spec.subtitle:
-            subtitle_color = paper if contrast(ink) == contrast(accent) else accent
+            subtitle_color = RGBColor.from_string(legible(str(accent), str(ink), str(paper)))
             box(slide.placeholders[1], spec.subtitle, (50, y+title_h+2, 858, 492-y-title_h),
                 25, subtitle_color, center=center, minimum=14)
         return [], None
@@ -192,6 +216,9 @@ def _compose(slide, spec, style, layout, cover):
         box(title, spec.title, (50, 116, 324, 348), 40, ink, True, middle=True)
         body(value, (407, 116, 500, 356), 26, middle=True)
         bar.top = Pt(94)
+        bar.width = min(bar.width, Pt(324))
+        if style.theme and style.theme.rule == "vertical":
+            bar.left, bar.height, bar.width = Pt(50), Pt(5), Pt(90)
         return regions, visual
     size = 36 if line_count(spec.title, 852, 36) == 1 else 30
     box(title, spec.title, (50, 32, 859, 84), size, ink, True, minimum=14)
@@ -248,7 +275,9 @@ def _load_image(spec, request, url):
 
 def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
                         output_format="original", quality_check=False, layout=None, repair_layout=True):
-    style = (layout or PowerPointLayout(preset="classic")).resolved()
+    layout = layout or PowerPointLayout(preset="classic")
+    brand, logo = load_brand(layout.brand_name, request, url)
+    style = layout.resolved(brand)
     if style.uses_template:
         deck = load_powerpoint_template(style, request, url)
     else:
@@ -256,8 +285,9 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
             raise ValueError("layout_name requires a template.")
         deck = Presentation()
         deck.slide_width = Inches(13.333)
+        write_theme(deck, style)
     try:
-        expected = append_slides(deck, paginate(slides, style), style, request, url, quality_check)
+        expected = append_slides(deck, paginate(slides, style), style, request, url, quality_check, logo)
     except ValueError as exc:
         return dumps({"error": str(exc)})
     buffer = BytesIO()
@@ -273,10 +303,17 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
                           output_format, quality_check, **options)
 
 
-def append_slides(deck, slides, style, request, url, quality_check=False):
+def append_slides(deck, slides, style, request, url, quality_check=False, brand_logo=None):
     cache = {}
     backgrounds = {}
     total = 0
+    if brand_logo and not style.logo:
+        style = style.model_copy(update={"logo": SlideImage(id="brand", alt_text="Logo")})
+        total = len(brand_logo)
+        with Image.open(BytesIO(brand_logo)) as logo:
+            cached_logo = BytesIO(brand_logo), logo.size
+    else:
+        cached_logo = None
 
     def load(image):
         nonlocal total
@@ -323,10 +360,13 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
         else:
             index = 0 if cover else 1 if spec.bullets else 5
             slide = deck.slides.add_slide(deck.slide_layouts[index])
-            _style_slide(slide, spec, cover, style)
+            page_style = style
+            if cover and style.preset == "dark":
+                page_style = style.model_copy(update={"background_color": style.text_color, "text_color": style.background_color})
+            _style_slide(slide, spec, cover, page_style)
             bounds = (Inches(0.7), Inches(1.7), Inches(11.93), Inches(5.2))
             if layout:
-                regions, bounds = _compose(slide, spec, style, layout, cover)
+                regions, bounds = _compose(slide, spec, page_style, layout, cover)
             else:
                 if spec.bullets or spec.text:
                     bounds = _body(slide, spec, style) or bounds
@@ -356,7 +396,10 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
                 bg = spec.background_image
                 tone = bg.tone
                 if tone == "auto":
-                    tone = "original" if style.uses_template else "dark" if cover else "light"
+                    text = "102D40"
+                    if not style.uses_template:
+                        text = (page_style.background_color or "FFFFFF") if cover else (style.text_color or "102D40")
+                    tone = "original" if style.uses_template else "dark" if luminance(text) > .35 else "light"
                 key = (bg.id, bg.url, bg.alignment, tone)
                 if key not in backgrounds:
                     prepared = background_stream(load(bg), dimensions, bg.alignment, tone)
@@ -368,12 +411,14 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
             for i, image in enumerate(images):
                 role = f"picture {i + 1}"
                 slot = slots[i] if slots else None
-                picture = add_picture(slide, image, load(image), regions[i], slot, bool(spec.images))
+                picture = add_picture(slide, image, load(image), regions[i], slot, bool(spec.images), style)
                 if expected:
                     expected[-1].pictures[picture.shape_id] = (regions[i], picture.is_placeholder)
             if style.logo:
                 role = "logo"
-                add_picture(slide, style.logo, load(style.logo), logo_bounds)
+                badge = add_picture(slide, style.logo, cached_logo or load(style.logo), logo_bounds)
+                if cached_logo:
+                    badge.name = "GenFiles brand logo"
         except (ValueError, OSError, SyntaxError) as error:
             reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
             raise ValueError(f"Slide {number} image ({role}): {reason}") from None

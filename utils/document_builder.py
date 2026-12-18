@@ -50,7 +50,8 @@ def parse_markdown_text(text):
     return segments
 
 def _image(doc, item, request, url, columns, logo=False, *, paragraph=None, limit_cm=None):
-    image = (download_web_image(item["url"]) if item.get("url") else
+    image = (BytesIO(item["embedded"]) if logo and isinstance(item.get("embedded"), bytes) else
+             download_web_image(item["url"]) if item.get("url") else
              download_file(url, _get_bearer_token(request), item["id"]))
     if isinstance(image, dict):
         raise ValueError(image["error"]["message"])
@@ -219,6 +220,8 @@ def build_docx_from_dict(doc_dict, buffer, request, URL):
         has_meta = True
     separate = include is True or (has_meta and meta.get("page_break", False))
     if has_meta:
+        if layout._brand_logo and not meta.get("logo"):
+            meta["logo"] = {"embedded": layout._brand_logo, "alt_text": "Logo"}
         _cover(doc, meta, layout, font, request, URL)
     if separate:
         doc.add_section(WD_SECTION_START.NEW_PAGE)

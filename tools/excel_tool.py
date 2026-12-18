@@ -240,6 +240,7 @@ def build_excel(sheets, design, dashboard=None):
         for col, width in enumerate(widths, spec.first_col):
             widths_by_col[col] = max(widths_by_col.get(col, 0), width)
 
+    include_logo = bool(design._brand_logo)
     for layout in sheets:
         sheet = book.create_sheet(layout.name)
         sheet.sheet_view.showGridLines = design.gridlines
@@ -262,6 +263,15 @@ def build_excel(sheets, design, dashboard=None):
             sheet.page_margins.left = sheet.page_margins.right = 0.4
             sheet.page_margins.top = sheet.page_margins.bottom = 0.55
         decorate(sheet, layout, design)
+        # Excel anchors are absolute. Only use reserved space above a simple table.
+        if (include_logo and not layout.tables and not layout.sections and layout.top >= 4
+                and not (dashboard and layout is summary)):
+            from openpyxl.drawing.image import Image as SheetImage
+            logo = SheetImage(BytesIO(design._brand_logo))
+            scale = min(150 / logo.width, 48 / logo.height)
+            logo.width, logo.height = max(1, round(logo.width * scale)), max(1, round(logo.height * scale))
+            sheet.add_image(logo, "A1")
+            include_logo = False
     if dashboard:
         draw_dashboard(book, summary, source, dashboard, design)
     buffer = BytesIO()

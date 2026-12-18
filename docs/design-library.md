@@ -17,6 +17,34 @@ The container reads the shared folders through a read-only mount. Add or replace
 
 Call `list_design_assets` to see filenames, presets, available PDF font families and whether personal storage is active. If Open WebUI cached the tool list, reconnect the MCP server and start a fresh chat.
 
+## Office brand profiles
+
+A single [Coffee.brand.json](../designs/templates/Coffee.brand.json) works with Word, PowerPoint and Excel. Set `layout.brand_name` to an exact filename from `list_design_assets.brands`. A personal profile takes precedence over a shared one. Keep shared profiles in the same `templates` folder as other designs.
+
+To save a personal profile in Open WebUI, explicitly request a new brand and optionally attach a PNG or JPEG logo. The assistant calls `save_design_asset` with the following arguments. Omit `logo_file_id` for a text-only brand.
+
+```json
+{
+  "file_name": "Studio.brand.json",
+  "brand": {
+    "font_name": "Carlito",
+    "heading_font": "Caladea",
+    "accent_color": "#784128",
+    "text_color": "#382E28",
+    "chart_colors": ["#784128", "#216D66", "#BE8338"]
+  },
+  "logo_file_id": "uploaded-file-id"
+}
+```
+
+The stored JSON contains the fields inside `brand` and an optional `logo_base64` field. Logos are stored locally as PNG. Use a PNG or JPEG of at most 2 MiB and four megapixels. Remote logo URLs and cross-file references are unsupported. To share the same profile manually, place the JSON with its optional base64 image in the shared folder. Install the selected font families separately.
+
+- Word uses the two fonts, text and accent colors, and the logo on an existing cover or title block. An explicit cover logo takes priority.
+- PowerPoint uses the profile on new slides. The logo sits in the lower right. Chart palettes can have up to eight colors. The first six become native theme accents on new decks.
+- Excel uses the two fonts, colors and the first six chart colors. To reserve room for the logo, start a simple table at A4 or below. Only the first eligible worksheet receives the logo. Dashboards, sections and sheets with multiple tables keep their existing content positions.
+
+Explicit settings override the same fields in a brand. Use `layout.template_name` separately for a format-specific design. A dark PowerPoint background can trigger a readable fallback for inherited text colors.
+
 ## Personal library
 
 Use streamable HTTP with the caller's Open WebUI authorization header. HTTP requires a user session. Single-user stdio supports shared assets only. Personal assets belong to the verified account, across chats. A personal template with the same filename takes precedence over a shared one.

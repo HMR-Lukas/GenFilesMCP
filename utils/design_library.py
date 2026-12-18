@@ -1,5 +1,7 @@
 """Shared designs and persistent, session-scoped Open WebUI assets."""
 
+import base64
+from typing import get_args
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -12,6 +14,8 @@ from xml.etree import ElementTree as ET
 from threading import RLock
 from secrets import token_urlsafe
 from time import monotonic
+from utils.brand import StoredBrand, logo_png
+from utils.powerpoint_design import Preset, legible
 from utils.request_guard import current_owner
 from utils.file_limits import check_office
 from utils.powerpoint_template import open_template
@@ -118,7 +122,10 @@ def list_assets(owner):
     names = {p.name for p in _templates(owner)}
     excel = {n for n in names if n.lower().endswith(".excel.json")}
     powerpoint = {n for n in names if Path(n).suffix.lower() in POWERPOINT}
-    result = {"presets": list(PRESETS), "templates": sorted(names - excel - powerpoint),
+    profiles = {n for n in names if n.lower().endswith(".brand.json")}
+    word = names - excel - powerpoint - profiles
+    result = {"presets": list(PRESETS), "templates": sorted(word),
+              "brands": sorted(profiles), "powerpoint_presets": list(get_args(Preset)),
               "powerpoint_templates": sorted(powerpoint),
               "excel_presets": list(EXCEL_PRESETS), "excel_templates": sorted(excel),
               "font_families": sorted({v["family"] for v in fonts.values()}), "personal_storage": bool(owner)}
@@ -182,9 +189,24 @@ def _store(owner, pending, files):
 
 def _settings(data):
     layout = WordLayout.model_validate_json(data)
-    if layout.uses_template:
+    if layout.uses_template or layout.brand_name:
         raise ValueError("A JSON design cannot reference other templates.")
     return layout.model_dump(exclude_none=True, exclude_unset=True)
+
+
+def load_brand(name, request, url):
+    if not name:
+        return {}, None
+    if not _name(name).lower().endswith(".brand.json"):
+        raise ValueError("Choose an exact filename from list_design_assets.brands.")
+    path = next((p for p in _templates(session_owner(request, url)) if p.name == name), None)
+    if not path or path.stat().st_size > LIMIT:
+        raise ValueError("Unknown or oversized brand. Choose a filename from list_design_assets.brands.")
+    try:
+        brand = StoredBrand.model_validate_json(path.read_bytes())
+        return brand.settings(), brand.logo()
+    except (ValueError, OSError):
+        raise ValueError("Invalid brand file. Check the settings and embedded logo.") from None
 
 
 def load_excel_design(layout, request, url):
@@ -199,7 +221,15 @@ def load_excel_design(layout, request, url):
         except (ValueError, OSError) as exc:
             raise ExcelError("Cannot load this Excel design. Check the template settings.") from exc
         template = settings.model_dump(exclude_unset=True, exclude_none=True)
-    return resolve_excel(layout, template)
+    brand, logo = load_brand(layout.brand_name, request, url)
+    if "chart_colors" in brand:
+        brand["chart_colors"] = brand["chart_colors"][:6]
+    if "accent_color" in brand:
+        brand["header_color"] = brand["accent_color"]
+        brand["header_text_color"] = legible("FFFFFF", brand["header_color"])
+    design = resolve_excel(layout, {**template, **brand})
+    design._brand_logo = logo
+    return design
 
 
 def load_powerpoint_template(layout, request, url):
@@ -221,11 +251,24 @@ def load_powerpoint_template(layout, request, url):
 
 def load_design(options, request, url):
     layout = WordLayout.model_validate(options or {})
+    brand, logo = load_brand(layout.brand_name, request, url)
+    brand.pop("chart_colors", None)
+
+    def merged(defaults=None):
+        opts = layout.model_dump(exclude_unset=True, exclude_none=True)
+        if defaults is not None:
+            opts.pop("template_name", None)
+        design = resolve_layout({**(defaults or {}), **brand, **opts})
+        design._brand_logo = logo
+        return design
+
     if not layout.template_name:
-        return resolve_layout(layout), None
+        return merged(), None
     if layout.template_file_id:
         raise ValueError("Choose either template_name or template_file_id.")
     name = _name(layout.template_name)
+    if name.lower().endswith(".brand.json"):
+        raise ValueError("Use brand_name for a brand file.")
     if name.lower().endswith(".excel.json"):
         raise ValueError("Excel designs cannot be used for Word.")
     if Path(name).suffix.lower() in POWERPOINT:
@@ -235,9 +278,8 @@ def load_design(options, request, url):
     if not path:
         raise ValueError("Unknown template. Use an exact filename from list_design_assets.")
     if path.suffix.lower() == ".json":
-        custom = layout.model_dump(exclude_unset=True, exclude_none=True, exclude={"template_name"})
-        return resolve_layout({**_settings(path.read_bytes()), **custom}), None
-    return resolve_layout(layout), BytesIO(path.read_bytes())
+        return merged(_settings(path.read_bytes())), None
+    return merged(), BytesIO(path.read_bytes())
 
 
 def _fetch(url, *, headers=None, params=None, limit=LIMIT):
@@ -286,11 +328,24 @@ def _font_family(path):
     return family.splitlines()[0]
 
 
-def save_asset(request, url, file_id=None, file_name=None, google_font=None, template_url=None):
+def save_asset(request, url, file_id=None, file_name=None, google_font=None, template_url=None, brand=None, logo_file_id=None):
     owner = session_owner(request, url)
     if not owner:
         raise ValueError("Personal storage requires a verified Open WebUI user session.")
-    if template_url:
+    if brand is not None:
+        if file_id or google_font or template_url or not file_name or not _name(file_name).lower().endswith(".brand.json"):
+            raise ValueError("Use brand with a .brand.json file_name and optionally logo_file_id.")
+        values = brand.settings()
+        if logo_file_id:
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+", logo_file_id):
+                raise ValueError("Invalid logo file ID.")
+            payload = _fetch(f"{url.rstrip('/')}/api/v1/files/{logo_file_id}/content",
+                             headers={"Authorization": _get_bearer_token(request)}, limit=2*1024**2)
+            values["logo_base64"] = base64.b64encode(logo_png(payload)).decode("ascii")
+        files = {file_name: StoredBrand(**values).model_dump_json(exclude_none=True).encode()}
+    elif logo_file_id:
+        raise ValueError("Use logo_file_id only with brand.")
+    elif template_url:
         if file_id or google_font or not file_name or Path(_name(file_name)).suffix.lower() not in POWERPOINT:
             raise ValueError("Use template_url with only a .pptx or .potx file_name.")
         files = {file_name: download_web_template(template_url, LIMIT).getvalue()}
@@ -321,7 +376,9 @@ def save_asset(request, url, file_id=None, file_name=None, google_font=None, tem
                 families.add(family)
                 dest = base / "fonts" / name
             else:
-                if name.lower().endswith(".excel.json"):
+                if name.lower().endswith(".brand.json"):
+                    StoredBrand.model_validate_json(data).logo()
+                elif name.lower().endswith(".excel.json"):
                     ExcelStyle.model_validate_json(data)
                 else:
                     _validate_template(data, suffix)

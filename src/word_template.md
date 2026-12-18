@@ -1,6 +1,7 @@
 This tool is designed to generate Word documents for reports or academic papers. The input required is a JSON object structured as follows:
 
 - `include_cover`: Default to false unless a cover is requested. False suppresses all cover metadata. For a document title without a cover use a level 1 header as the first body element. True creates a separate, unnumbered cover page.
+- For a reusable Office brand set layout.brand_name from list_design_assets.brands. Its logo appears on an existing cover or title block.
 - For a saved design use `layout.template_name` from list_design_assets and omit template_file_id. Only pass requested overrides. Use exact family names in layout.font_name and layout.heading_font. To install a Google font on request call save_design_asset with google_font first if missing. For a new uploaded font use file_id and file_name. Confirm successful installation before promising PDF font fidelity.
 - `document_cover`: Optional. Omit when include_cover is false. Only include fields with useful values.
   - `title`: The title of the document.

@@ -1,7 +1,7 @@
 """Reusable Excel designs. No workbook content in templates."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from utils.word_design import Color
 
@@ -9,6 +9,7 @@ Family = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[^\x00-\x1
 
 
 class ExcelStyle(BaseModel, extra="forbid"):
+    _brand_logo: bytes | None = PrivateAttr(None)
     preset: Literal["classic", "modern", "finance", "minimal", "quote", "invoice", "budget", "project"] = "classic"
     font_name: Family | None = None
     heading_font: Family | None = None
@@ -25,6 +26,7 @@ class ExcelStyle(BaseModel, extra="forbid"):
 
 
 class ExcelLayout(ExcelStyle):
+    brand_name: str | None = Field(None, min_length=1, max_length=100)
     template_name: str | None = Field(None, max_length=100,
                                       pattern=r"^.+\.[eE][xX][cC][eE][lL]\.[jJ][sS][oO][nN]$")
 
@@ -47,6 +49,6 @@ PRESETS = {
 
 
 def resolve_excel(layout, template):
-    options = {**template, **layout.model_dump(exclude_unset=True, exclude_none=True, exclude={"template_name"})}
+    options = {**template, **layout.model_dump(exclude_unset=True, exclude_none=True, exclude={"template_name", "brand_name"})}
     defaults = PRESETS[options.get("preset", "classic")]
     return ExcelStyle.model_validate({"auto_filter": True, "gridlines": False, **defaults, **options})

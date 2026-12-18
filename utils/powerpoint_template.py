@@ -125,8 +125,9 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
         for p in shape.text_frame.paragraphs:
             if fallback:
                 p.font.size = Pt(size)
-            if style.font_name:
-                p.font.name = style.font_name
+            font = style.heading_font if title and style.heading_font else style.font_name
+            if font:
+                p.font.name = font
             color = style.accent_color if title and style.accent_color else style.text_color
             if color:
                 p.font.color.rgb = RGBColor.from_string(color.upper())

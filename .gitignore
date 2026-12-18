@@ -22,4 +22,5 @@ test_presentation.pptx
 /designs/templates/*
 !/designs/templates/Coffee.json
 !/designs/templates/Coffee.excel.json
+!/designs/templates/Coffee.brand.json
 /output/

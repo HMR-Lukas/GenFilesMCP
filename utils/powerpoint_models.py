@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
 from utils.pydantic_models_arguments import Image
+from utils.powerpoint_design import Preset, THEMES, legible
 
 
 class SlideImage(Image, extra="forbid"):
@@ -26,8 +27,10 @@ Color = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{6}$")]
 
 
 class PowerPointLayout(BaseModel, extra="forbid"):
-    preset: Literal["report", "editorial", "minimal", "classic"] | None = Field(
-        None, description="New decks default to report. Omit for a template.")
+    preset: Preset | None = Field(None, description="New decks default to report. Omit for a template.")
+    brand_name: str | None = Field(None, min_length=1, max_length=100, description="Exact name from list_design_assets.brands.")
+    heading_font: Label | None = None
+    chart_colors: list[Color] | None = Field(None, min_length=1, max_length=8)
     adaptive: bool = Field(True, description="Choose a composition for each slide. Templates keep their own layout.")
     footer: str = Field("", max_length=80)
     slide_numbers: bool = False
@@ -40,18 +43,31 @@ class PowerPointLayout(BaseModel, extra="forbid"):
     background_color: Color | None = None
     logo: SlideImage | None = None
 
-    def resolved(self):
+    @property
+    def theme(self):
         if self.uses_template or self.preset == "classic":
-            return self
-        defaults = {
-            "report": ("Carlito", "153947", "087B73", "FFFFFF"),
-            "editorial": ("Caladea", "392922", "A24625", "FFFCF6"),
-            "minimal": ("Liberation Sans", "232A36", "415677", "FFFFFF"),
-        }
-        font, ink, accent, paper = defaults[self.preset or "report"]
-        return self.model_copy(update={"font_name": self.font_name or font, "text_color": self.text_color or ink,
-                                       "accent_color": self.accent_color or accent,
-                                       "background_color": self.background_color or paper})
+            return None
+        return THEMES[self.preset or "report"]
+
+    def resolved(self, brand=None):
+        explicit = self.model_dump(exclude_unset=True, exclude_none=True)
+        values = {**(brand or {}), **explicit}
+        if not self.theme:
+            return PowerPointLayout.model_validate(values)
+        theme = self.theme
+        palette = theme.palette
+        accent = values.get("accent_color", palette[0])
+        palette[0] = accent
+        custom = values.get("chart_colors", [])
+        palette[:len(custom)] = custom
+        paper = values.get("background_color", theme.paper)
+        ink = values.get("text_color", theme.ink)
+        if "text_color" not in explicit:
+            ink = legible(ink, paper, theme.ink)
+        values.update(text_color=ink, background_color=paper, accent_color=accent, chart_colors=palette)
+        values.setdefault("heading_font", values.get("font_name", theme.heading))
+        values.setdefault("font_name", theme.body)
+        return PowerPointLayout.model_validate(values)
 
     @property
     def uses_template(self):

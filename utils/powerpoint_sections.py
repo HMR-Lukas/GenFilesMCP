@@ -7,6 +7,8 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Pt
 
+from utils.powerpoint_design import legible
+
 
 def _grid(bounds, columns, rows, gap):
     x, y, w, h = bounds
@@ -27,9 +29,11 @@ def add_section_content(slide, spec, regions, style, composition=None):
         raise ValueError(f"Choose a larger content layout for {kind}.")
     gap = round(Pt(14) * scale)
 
-    def color(target, accent):
+    def color(target, accent, *, for_text=False):
         custom = style.accent_color if accent else style.text_color
         if custom:
+            if for_text and accent and style.background_color:
+                custom = legible(custom, style.background_color, style.text_color)
             target.rgb = RGBColor.from_string(custom.upper())
         elif style.uses_template:
             target.theme_color = MSO_THEME_COLOR.ACCENT_1 if accent else MSO_THEME_COLOR.TEXT_1
@@ -63,10 +67,10 @@ def add_section_content(slide, spec, regions, style, composition=None):
         for p in frame.paragraphs:
             p.alignment = PP_ALIGN.CENTER if center else PP_ALIGN.LEFT
             p.space_before = p.space_after = Pt(0)
-            p.font.name = style.font_name or ("+mn-lt" if style.uses_template else "Calibri")
+            p.font.name = (style.heading_font if bold else None) or style.font_name or ("+mn-lt" if style.uses_template else "Calibri")
             p.font.size = Pt(points)
             p.font.bold = bold
-            color(p.font.color, accent)
+            color(p.font.color, accent, for_text=True)
 
     if composition == "big_number":
         item = items[0]

@@ -16,6 +16,8 @@ from tools.powerpoint_tool import append_slides, _load_image
 from utils.file_limits import MAX_EXPANDED, check_office
 from utils.powerpoint_images import picture_geometry
 from utils.powerpoint_models import PowerPointLayout
+from utils.powerpoint_design import read_theme
+from utils.brand import logo_png
 from utils.powerpoint_data import style_chart
 from utils.powerpoint_quality import template_signature
 
@@ -223,6 +225,10 @@ def _existing_style(deck, file_id, content):
                     numbered = True
             if footer or numbered:
                 break
+        theme = read_theme(deck)
+        if theme:
+            return PowerPointLayout(**theme, footer=footer, slide_numbers=numbered,
+                                    heading_font=title.text_frame.paragraphs[0].font.name).resolved()
         return PowerPointLayout(footer=footer, slide_numbers=numbered,
                                 text_color=bg[0] if cover else fg[0], background_color=fg[0] if cover else bg[0],
                                 accent_color=accent[0], font_name=title.text_frame.paragraphs[0].font.name)
@@ -250,7 +256,13 @@ def apply_changes(source, body, request, url):
                     raise ValueError("An add operation creates one slide. Split tables above ten rows into separate changes.")
                 name = deck.part.package.next_partname("/ppt/slides/slide%d.xml")
                 style = _existing_style(deck, body.file_id, change.content)
-                append_slides(deck, [change.content], style, request, url)
+                logo = None
+                if not style.uses_template:
+                    badge = next((s for page in deck.slides for s in page.shapes
+                                  if s.name == "GenFiles brand logo" and isinstance(s, Picture)), None)
+                    if badge is not None:
+                        logo = logo_png(badge.image.blob)
+                append_slides(deck, [change.content], style, request, url, brand_logo=logo)
                 deck.slides[-1].part.partname = name
                 entry.update(position=change.position or len(deck.slides), title=change.content.title,
                              layout=deck.slides[-1].slide_layout.name)

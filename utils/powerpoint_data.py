@@ -8,8 +8,10 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
+from pptx.oxml.xmlchemy import OxmlElement
 
 from utils.powerpoint_layout import split_content
+from utils.powerpoint_design import blend, legible
 
 
 KINDS = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
@@ -126,8 +128,7 @@ def _table_parts(spec, parts):
 
 
 def contrast(color):
-    r, g, b = color
-    return RGBColor.from_string("102D40" if r*299+g*587+b*114 > 150000 else "FFFFFF")
+    return RGBColor.from_string(legible("FFFFFF", str(color), "102D40"))
 
 
 def add_table(slide, spec, bounds, style):
@@ -150,6 +151,7 @@ def add_table(slide, spec, bounds, style):
     ink = RGBColor.from_string(style.text_color or "102D40")
     stripe = RGBColor.from_string(spec.stripe_color) if spec.stripe_color else RGBColor(
         *(round(.93*a + .07*b) for a, b in zip(paper, header)))
+    border = blend(str(paper), str(ink), .20)
     for i, row in enumerate(rows):
         table.rows[i].height = int(heights[i] * scale)
         fill = header if i == 0 else paper if i % 2 else stripe
@@ -160,6 +162,17 @@ def add_table(slide, spec, bounds, style):
             if own_color:
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = fill
+            if style.theme:
+                props = cell._tc.get_or_add_tcPr()
+                for edge in ("L", "R", "T", "B"):
+                    line = OxmlElement("a:ln"+edge)
+                    line.set("w", str(Pt(.55)))
+                    solid = OxmlElement("a:solidFill")
+                    color = OxmlElement("a:srgbClr")
+                    color.set("val", border)
+                    solid.append(color)
+                    line.append(solid)
+                    props.insert_element_before(line, "a:solidFill")
             cell.text = _display(value)
             cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             cell.text_frame.word_wrap = True
@@ -167,8 +180,9 @@ def add_table(slide, spec, bounds, style):
                 p.alignment = PP_ALIGN[alignments[j].upper()]
                 p.font.size = Pt(16)
                 p.font.bold = not i
-                if style.font_name:
-                    p.font.name = style.font_name
+                font = style.heading_font if not i and style.heading_font else style.font_name
+                if font:
+                    p.font.name = font
                 if own_color:
                     p.font.color.rgb = contrast(fill) if not i or (spec.stripe_color and not i % 2) else ink
 
@@ -193,13 +207,16 @@ def style_chart(chart, spec, style):
             chart.value_axis.has_major_gridlines = True
             grid = chart.value_axis.major_gridlines.format.line
             grid.width = Pt(0.65)
-            grid.color.rgb = RGBColor.from_string("D6DEE3")
+            grid.color.rgb = RGBColor.from_string(blend(style.background_color or "FFFFFF",
+                                                         style.text_color or "102D40", .21))
         if spec.kind in ("column", "bar"):
             chart.plots[0].gap_width = 60
     accent = style.accent_color if style else None
     palette = [accent or "087B73", "D97537", "436AAF", "905F89", "909831", "4F95B0", "B04952", "58616B"]
+    if style and style.chart_colors:
+        palette[:len(style.chart_colors)] = style.chart_colors
     for i, series in enumerate(chart.series):
-        if not (defaults or accent or spec.series[i].color):
+        if not (defaults or accent or spec.series[i].color or (style and style.chart_colors)):
             continue
         color = RGBColor.from_string(spec.series[i].color or palette[i])
         if pie:
@@ -222,7 +239,9 @@ def style_chart(chart, spec, style):
         if spec.show_values:
             plot.data_labels.show_value = True
             plot.data_labels.font.size = Pt(16)
-            if pie and (defaults or accent or spec.series[0].color):
+            if defaults:
+                plot.data_labels.font.color.rgb = RGBColor.from_string(style.text_color or "102D40")
+            if pie and (defaults or accent or spec.series[0].color or (style and style.chart_colors)):
                 for point in chart.series[0].points:
                     fill = point.format.fill.fore_color.rgb
                     point.data_label.font.color.rgb = contrast(fill)
