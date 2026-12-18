@@ -26,6 +26,8 @@ Upload the [original summary](word/review/summary.docx) and try the [review prom
 
 ## Excel and PowerPoint
 
+Use the [six-slide sales report](powerpoint/report.json) as the body of `generate_powerpoint`. It uses fictional data, editable charts and a table. It requests both PPTX and PDF with a layout check.
+
 Try the [workbook and presentation prompts](../docs/usage.md#create-a-workbook-or-presentation). These earlier outputs are available for reference.
 
 - [Excel temperature series](excel/Cartagena_Temperature_Timeseries.xlsx)

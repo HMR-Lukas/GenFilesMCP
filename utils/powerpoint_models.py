@@ -26,6 +26,10 @@ Color = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{6}$")]
 
 
 class PowerPointLayout(BaseModel, extra="forbid"):
+    preset: Literal["report", "editorial", "minimal", "classic"] | None = Field(
+        None, description="New decks default to report. Omit for a template.")
+    footer: str = Field("", max_length=80)
+    slide_numbers: bool = False
     template_name: str | None = Field(None, min_length=1, max_length=100)
     template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$")
     template_url: str | None = Field(None, pattern=r"^https://", max_length=4096)
@@ -34,6 +38,19 @@ class PowerPointLayout(BaseModel, extra="forbid"):
     text_color: Color | None = None
     background_color: Color | None = None
     logo: SlideImage | None = None
+
+    def resolved(self):
+        if self.uses_template or self.preset == "classic":
+            return self
+        defaults = {
+            "report": ("Carlito", "153947", "087B73", "FFFFFF"),
+            "editorial": ("Caladea", "392922", "A24625", "FFFCF6"),
+            "minimal": ("Liberation Sans", "232A36", "415677", "FFFFFF"),
+        }
+        font, ink, accent, paper = defaults[self.preset or "report"]
+        return self.model_copy(update={"font_name": self.font_name or font, "text_color": self.text_color or ink,
+                                       "accent_color": self.accent_color or accent,
+                                       "background_color": self.background_color or paper})
 
     @property
     def uses_template(self):
@@ -49,11 +66,21 @@ class PowerPointLayout(BaseModel, extra="forbid"):
 
 
 class SlideTable(BaseModel, extra="forbid"):
+    column_weights: list[Annotated[FiniteFloat, Field(gt=0, le=1000)]] | None = None
+    column_alignments: list[Literal["left", "center", "right"]] | None = None
+    rows_per_slide: int = Field(8, ge=1, le=10, description="Maximum data rows per generated slide. Repeat headers on continuations.")
+    header_color: Color | None = None
+    stripe_color: Color | None = None
     headers: list[Label] = Field(min_length=1, max_length=8)
-    rows: list[list[Annotated[str, Field(max_length=120)] | FiniteFloat]] = Field(min_length=1, max_length=10)
+    rows: list[list[Annotated[str, Field(max_length=120)] | FiniteFloat]] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def check_rows(self):
+        for values in (self.column_weights, self.column_alignments):
+            if values is not None and len(values) != len(self.headers):
+                raise ValueError("Supply one width weight or alignment per column.")
+        if self.column_weights and min(self.column_weights) / sum(self.column_weights) < 0.04:
+            raise ValueError("Each column must occupy at least 4% of the table.")
         if any(len(row) != len(self.headers) for row in self.rows):
             raise ValueError("Each row must match the header count.")
         return self
@@ -61,11 +88,14 @@ class SlideTable(BaseModel, extra="forbid"):
 
 class Series(BaseModel, extra="forbid"):
     name: Label
+    color: Color | None = None
     values: list[FiniteFloat] = Field(min_length=1, max_length=20)
 
 
 class SlideChart(BaseModel, extra="forbid"):
-    kind: Literal["column", "bar", "line"] = "column"
+    kind: Literal["column", "bar", "line", "pie", "doughnut"] = "column"
+    show_values: bool | None = None
+    show_legend: bool | None = None
     categories: list[Label] = Field(min_length=1, max_length=20)
     series: list[Series] = Field(min_length=1, max_length=5)
 
@@ -73,7 +103,11 @@ class SlideChart(BaseModel, extra="forbid"):
     def check_series(self):
         if any(len(s.values) != len(self.categories) for s in self.series):
             raise ValueError("Each series must match the category count.")
-        if any(label.startswith("=") for label in self.categories + [s.name for s in self.series]):
+        if self.kind in ("pie", "doughnut"):
+            values = self.series[0].values
+            if len(self.series) != 1 or min(values) < 0 or max(values) <= 0 or len(values) > 8:
+                raise ValueError("Use one nonnegative series with a positive total and up to eight slices.")
+        if any(label.lstrip().lower().startswith(("=", "http://", "https://", "mailto:", "external:", "internal:")) for label in self.categories + [s.name for s in self.series]):
             raise ValueError("Use literal chart labels.")
         return self
 
@@ -90,6 +124,8 @@ class Slide(BaseModel, extra="forbid"):
     items: list[SlideItem] = Field(default_factory=list, max_length=8)
     layout_name: str | None = Field(None, min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
+    text: str = Field("", max_length=1200, description="Plain paragraphs instead of bullets. May accompany one image, chart or table.")
+    visual_side: Literal["left", "right"] = Field("right", description="Side for the visual when paired with text.")
     bullets: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=20)
     image: SlideImage | None = None
     images: list[SlideImage] = Field(default_factory=list, max_length=6)
@@ -102,7 +138,11 @@ class Slide(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def check_layout(self):
-        if self.images and (len(self.images) < 2 or self.image or self.bullets or self.kind != "auto"):
+        if self.text and not self.text.strip():
+            raise ValueError("Provide non-empty slide text.")
+        if self.bullets and self.text:
+            raise ValueError("Choose text or bullets.")
+        if self.images and (len(self.images) < 2 or self.image or self.bullets or self.text or self.kind != "auto"):
             raise ValueError("Use images for 2–6 pictures on a separate gallery slide.")
         if self.gallery_columns and (self.gallery_columns > len(self.images) or
                                      len(self.images) > self.gallery_columns * 3):
@@ -110,7 +150,7 @@ class Slide(BaseModel, extra="forbid"):
         if self.kind == "auto" and self.items:
             raise ValueError("Select a slide kind for items.")
         if self.kind != "auto":
-            if self.bullets or self.image or self.table or self.chart or (self.subtitle and self.kind != "section"):
+            if self.text or self.bullets or self.image or self.table or self.chart or (self.subtitle and self.kind != "section"):
                 raise ValueError("Use items for structured slides and subtitle only for section dividers.")
             low, high = {"section": (0, 0), "agenda": (2, 8), "summary": (1, 5), "comparison": (2, 2),
                          "kpi": (1, 4), "swot": (4, 4)}.get(self.kind, (2, 6))
@@ -118,6 +158,8 @@ class Slide(BaseModel, extra="forbid"):
                 raise ValueError(f"{self.kind} requires {low} to {high} items.")
             if any(bool(item.value.strip()) != (self.kind == "kpi") for item in self.items):
                 raise ValueError("Provide value for every KPI and omit it for other slide kinds.")
-        if sum(bool(x) for x in (self.subtitle, self.image or self.bullets, self.images, self.table, self.chart)) > 1:
-            raise ValueError("Choose subtitle, bullets with optional image, gallery, table or chart.")
+        if self.subtitle and (self.text or self.bullets):
+            raise ValueError("Use subtitle on a title slide or section divider.")
+        if sum(bool(x) for x in (self.subtitle, self.image, self.images, self.table, self.chart)) > 1:
+            raise ValueError("Use only one visual per slide, or a gallery.")
         return self

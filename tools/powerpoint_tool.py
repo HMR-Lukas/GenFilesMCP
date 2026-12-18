@@ -1,19 +1,20 @@
 from io import BytesIO
 from json import dumps
+from uuid import uuid4
 
 from PIL import Image, ImageOps
 from pptx import Presentation
-from pptx.chart.data import CategoryChartData
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.design_library import load_powerpoint_template
 from utils.powerpoint_models import PowerPointLayout
+from utils.powerpoint_data import add_chart, add_table, paginate, contrast
 from utils.powerpoint_images import add_background, add_picture, background_stream, gallery_cells
 from utils.powerpoint_template import choose_layout, template_slide
 from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
@@ -30,6 +31,7 @@ WHITE = RGBColor.from_string("FFFFFF")
 def _text(shape, text, bounds, size, color, font, bold=False):
     shape.left, shape.top, shape.width, shape.height = map(Inches, bounds)
     frame = shape.text_frame
+    frame.auto_size = MSO_AUTO_SIZE.NONE
     frame.word_wrap = True
     frame.vertical_anchor = MSO_ANCHOR.TOP
     frame.text = text
@@ -55,49 +57,61 @@ def _style_slide(slide, spec, cover, style):
     bar.fill.fore_color.rgb = accent
     bar.line.fill.background()
     if cover:
-        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 46, paper, style.font_name, True)
-        _text(slide.placeholders[1], spec.subtitle, (0.6, 4.3, 12.13, 1.7), 24, accent, style.font_name)
+        _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 50, paper, style.font_name, True)
+        subtitle_color = paper if contrast(ink) == contrast(accent) else accent
+        _text(slide.placeholders[1], spec.subtitle, (0.6, 4.3, 12.13, 1.7), 24, subtitle_color, style.font_name)
     else:
         _text(slide.shapes.title, spec.title, (0.6, 0.45, 12.13, 1.2),
-              32 if len(spec.title) < 50 else 26, ink, style.font_name, True)
-        if spec.bullets:
-            _text(slide.placeholders[1], "\n".join(spec.bullets),
-                  (0.6, 1.7, 6 if spec.image else 12.13, 5.3), 22, ink, style.font_name)
+              35 if len(spec.title) < 48 else 28, ink, style.font_name, True)
 
 
-def _add_table(slide, spec, bounds, style):
-    rows = [spec.headers, *spec.rows]
-    x, y, w, h = bounds
-    table = slide.shapes.add_table(len(rows), len(spec.headers), x, y, w, min(h, Inches(0.72 * len(rows)))).table
-    for i, row in enumerate(rows):
-        for j, value in enumerate(row):
-            cell = table.cell(i, j)
-            if not style.uses_template or style.accent_color:
-                cell.fill.solid()
-                header = RGBColor.from_string(style.accent_color.upper()) if style.accent_color else INK
-                cell.fill.fore_color.rgb = header if not i else WHITE if i % 2 else RGBColor.from_string("E6F3F4")
-            cell.text = str(value) if isinstance(value, str) else format(value, ".15g")
-            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-            for p in cell.text_frame.paragraphs:
-                p.font.size = Pt(16)
-                p.font.bold = not i
-                if style.font_name:
-                    p.font.name = style.font_name
-                if not style.uses_template or style.accent_color:
-                    p.font.color.rgb = WHITE if not i else INK
+def _footer(slide, style, number, width, height):
+    if not (style.footer or style.slide_numbers):
+        return
+    left = width * 5 // 100
+    end = width * (82 if style.logo else 95) // 100
+    for value, x, w, align in ((style.footer, left, end-left-Pt(52), PP_ALIGN.LEFT),
+                               (str(number) if style.slide_numbers else "", end-Pt(44), Pt(44), PP_ALIGN.RIGHT)):
+        if not value:
+            continue
+        shape = slide.shapes.add_textbox(x, height-Pt(35), w, Pt(29))
+        shape.name = "GenFiles footer" if align == PP_ALIGN.LEFT else "GenFiles slide number"
+        frame = shape.text_frame
+        frame.auto_size = MSO_AUTO_SIZE.NONE
+        frame.word_wrap = True
+        frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        frame.text = value
+        para = frame.paragraphs[0]
+        para.alignment = align
+        para.font.name = style.font_name or "Calibri"
+        para.font.size = Pt(16)
+        para.font.color.rgb = RGBColor.from_string(style.text_color or "102D40")
+        if align == PP_ALIGN.RIGHT:
+            field = OxmlElement("a:fld")
+            field.set("id", "{" + str(uuid4()).upper() + "}")
+            field.set("type", "slidenum")
+            node = OxmlElement("a:t")
+            node.text = value
+            field.append(node)
+            para._p.replace(para.runs[0]._r, field)
 
 
-def _add_chart(slide, spec, bounds):
-    kinds = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
-             "line": XL_CHART_TYPE.LINE_MARKERS}
-    data = CategoryChartData()
-    data.categories = spec.categories
-    for series in spec.series:
-        data.add_series(series.name, series.values)
-    chart = slide.shapes.add_chart(kinds[spec.kind], *bounds, data).chart
-    chart.has_legend = True
-    chart.legend.position = XL_LEGEND_POSITION.BOTTOM
-    chart.legend.include_in_layout = False
+def _body(slide, spec, style):
+    visual = spec.chart or spec.table or spec.image
+    data = spec.chart or spec.table
+    width = 4.0 if data else 5.65
+    x = 0.6 if not visual or spec.visual_side == "right" else 12.73 - width
+    shape = slide.placeholders[1] if spec.bullets else slide.shapes.add_textbox(0, 0, 0, 0)
+    size = 24 if spec.text and len(spec.text) < 140 else 21 if data else 22
+    _text(shape, spec.text or "\n".join(spec.bullets), (x, 1.7, width if visual else 12.13, 5.15),
+          size, RGBColor.from_string(style.text_color or "102D40"), style.font_name)
+    for para in shape.text_frame.paragraphs:
+        para.space_after = Pt(13)
+        para.space_before = Pt(0)
+    if visual:
+        visual_width = 7.5 if data else 5.93
+        left = 12.63 - visual_width if spec.visual_side == "right" else .7
+        return Inches(left), Inches(1.7), Inches(visual_width), Inches(5.2)
 
 
 def _load_image(spec, request, url):
@@ -119,7 +133,7 @@ def _load_image(spec, request, url):
 
 def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
                         output_format="original", quality_check=False, layout=None, repair_layout=True):
-    style = layout or PowerPointLayout()
+    style = (layout or PowerPointLayout(preset="classic")).resolved()
     if style.uses_template:
         deck = load_powerpoint_template(style, request, url)
     else:
@@ -128,7 +142,7 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
         deck = Presentation()
         deck.slide_width = Inches(13.333)
     try:
-        expected = append_slides(deck, slides, style, request, url, quality_check)
+        expected = append_slides(deck, paginate(slides, style), style, request, url, quality_check)
     except ValueError as exc:
         return dumps({"error": str(exc)})
     buffer = BytesIO()
@@ -163,7 +177,7 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
     dimensions = deck.slide_width, deck.slide_height
     expected = []
     for number, spec in enumerate(slides, len(deck.slides) + 1):
-        cover = not (spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
+        cover = not (spec.text or spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
         slots = []
         if style.uses_template:
             chosen = choose_layout(deck, spec, cover)
@@ -180,8 +194,8 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
             slide = deck.slides.add_slide(deck.slide_layouts[index])
             _style_slide(slide, spec, cover, style)
             bounds = (Inches(0.7), Inches(1.7), Inches(11.93), Inches(5.2))
-            if spec.image and spec.bullets:
-                bounds = (Inches(6.9), Inches(1.7), Inches(5.83), Inches(5.25))
+            if spec.bullets or spec.text:
+                bounds = _body(slide, spec, style) or bounds
             regions = [bounds]
         if spec.items:
             start = len(slide.shapes)
@@ -192,10 +206,12 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
         if spec.notes:
             slide.notes_slide.notes_text_frame.text = spec.notes
         if spec.table:
-            _add_table(slide, spec.table, bounds, style)
+            add_table(slide, spec.table, bounds, style)
         if spec.chart:
-            _add_chart(slide, spec.chart, bounds)
+            add_chart(slide, spec.chart, bounds, style)
         w, h = deck.slide_width, deck.slide_height
+        if not cover:
+            _footer(slide, style, number, w, h)
         logo_bounds = (w * 84 // 100, h * 93 // 100, w * 13 // 100, h // 18)
         images = [spec.image] if spec.image else spec.images
         if spec.images and len(regions) == 1:

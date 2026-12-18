@@ -1,5 +1,9 @@
 """Bounded geometry checks supplement the rendered PDF comparison."""
+from bisect import bisect_right
+from itertools import accumulate
 from math import ceil
+import re
+import unicodedata
 from hashlib import sha256
 from dataclasses import dataclass, field
 from collections import Counter
@@ -82,6 +86,61 @@ def _estimated_height(frame, width):
     return height
 
 
+def _labels(value):
+    return re.findall(r"\w+|[%\u20ac\u00a3$]", unicodedata.normalize("NFKC", value).casefold())
+
+
+def _check_data(shape, number, centers, warnings, skipped):
+    """Match rendered values inside each native object, even if they recur elsewhere."""
+    if shape.rotation or None in (shape.left, shape.top, shape.width, shape.height):
+        return
+    target = {"slide": number, "shape_id": shape.shape_id}
+    words = [(tokens, x-shape.left, y-shape.top) for tokens, x, y in centers
+             if shape.left <= x <= shape.left+shape.width and shape.top <= y <= shape.top+shape.height]
+    if shape.has_table:
+        table = shape.table
+        if len(table.rows) * len(table.columns) > 400:
+            skipped.append("slide_table_limit")
+            return
+        xs = list(accumulate(c.width for c in table.columns))
+        ys = list(accumulate(r.height for r in table.rows))
+        seen = {}
+        for tokens, x, y in words:
+            key = bisect_right(ys, y), bisect_right(xs, x)
+            seen.setdefault(key, Counter()).update(tokens)
+        missing = []
+        for i, row in enumerate(table.rows):
+            for j, cell in enumerate(row.cells):
+                if cell.is_spanned or cell.is_merge_origin:
+                    if "merged_slide_cells" not in skipped:
+                        skipped.append("merged_slide_cells")
+                    continue
+                if Counter(_labels(cell.text)) - seen.get((i, j), Counter()):
+                    missing.append({"row": i, "column": j})
+        if missing:
+            warnings.append({"code": "check_slide_cells", **target, "count": len(missing), "cells": missing[:8]})
+    elif shape.has_chart:
+        chart = shape.chart
+        if len(chart.plots) != 1 or not chart.series:
+            skipped.append("complex_slide_chart")
+            return
+        if not chart.has_legend and not chart._chartSpace.xpath(".//c:catAx"):
+            return
+        labels = chart._chartSpace.xpath(".//c:ser[1]/c:cat/c:strRef/c:strCache/c:pt/c:v")
+        if not labels or len(labels) > 100:
+            skipped.append("slide_chart_categories")
+            return
+        available = Counter(t for tokens, _, _ in words for t in tokens)
+        missing = []
+        for label in labels:
+            wanted = Counter(_labels(label.text or ""))
+            if wanted - available:
+                missing.append((label.text or "")[:60])
+            available.subtract(wanted)
+        if missing:
+            warnings.append({"code": "check_slide_chart_labels", **target, "examples": missing[:5]})
+
+
 def _rendered_warnings(deck, slide, number, page, warnings, skipped):
     """Map unique rendered words back to their text boxes in slide coordinates."""
     width, height, words = page
@@ -102,6 +161,10 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
                 owners[token] = (shape.shape_id, bounds)
     counts = Counter(t for t, *_ in words)
     sx, sy = deck.slide_width / width, deck.slide_height / height
+    centers = [(_labels(text), (x+right)*sx/2, (y+bottom)*sy/2) for text, x, y, right, bottom in words]
+    for shape in slide.shapes:
+        if shape.has_table or shape.has_chart:
+            _check_data(shape, number, centers, warnings, skipped)
     overflow, overlap = set(), set()
     active = []
     for token, x, y, right, bottom in sorted(words, key=lambda word: word[2]):

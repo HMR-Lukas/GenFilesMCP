@@ -1,5 +1,15 @@
 # PowerPoint im GenFilesMCP
 
+## Schnellstart für Open WebUI
+
+> Erstelle aus fiktiven Verkaufszahlen für eine Kaffeerösterei einen Bericht mit sechs Folien im Design „report“. Stelle auf einer Folie die Kernaussage links und ein editierbares Liniendiagramm rechts dar. Zeige die Umsatzanteile als Ringdiagramm. Ergänze eine Preistabelle mit rechtsbündigen Eurobeträgen, eine Fußzeile „Beispieldaten“ und Foliennummern. Liefere PowerPoint und PDF, prüfe das Layout und nenne verbleibende Warnungen.
+
+Die [Beispielanfrage](../example/powerpoint/report.json) lässt sich direkt als `body` von `generate_powerpoint` verwenden. Sie benötigt keine externen Bilder. `output_format: "both"` liefert PPTX und PDF. Die PDF-Prüfung mit `quality_check: true` vergleicht auch die Texte einzelner Tabellenzellen und sichtbare Kategorien von Diagrammen. Die grafisch dargestellten Werte prüft sie nicht.
+
+Ohne Vorlage stehen über `layout.preset` die Designs `report` (Standard), `editorial`, `minimal` und `classic` zur Wahl. Eine Vorlage hat Vorrang. Mit `layout.footer` und `layout.slide_numbers` erhalten Inhaltsfolien eine Fußzeile und eine dynamische Foliennummer.
+
+Kombiniere `text` für Fließtext oder `bullets` für Stichpunkte mit einem einzelnen `image`, `chart` oder einer `table`. Das Feld `visual_side` auf der Folie legt die Seite des Bildes, des Diagramms oder der Tabelle fest. Der Standard ist `right`, alternativ ist `left` möglich.
+
 ## Phase 0 – Bewertung vom 17.12.2026
 
 Ausgangspunkt ist Commit `6976d41`. Einfache Präsentationen sind nutzbar. Für eine bebilderte Projektpräsentation oder die Aktualisierung eines Kundenberichts fehlen wesentliche Funktionen.
@@ -40,7 +50,7 @@ Die Kopie muss weniger Warnungen haben, darf keine neuen erzeugen und muss alle 
 
 ## Phase 7 – Strukturierte Folien
 
-Eine [Beispielanfrage mit zehn Folien](../src/powerpoint_examples/phase7.json) zeigt alle Varianten. Jede Folie hat einen `title`. Für die folgenden Typen wird `kind` gesetzt. Jeder Eintrag unter `items` hat ein `label` und optional einen kurzen Erklärungstext in `text`. Tabellen, Diagramme, Aufzählungen und Bilder stehen auf eigenen Folien. Die Texte und Formen sind in PowerPoint einzeln bearbeitbar.
+Eine [Beispielanfrage mit zehn Folien](../src/powerpoint_examples/phase7.json) zeigt alle Varianten. Jede Folie hat einen `title`. Für die folgenden Typen wird `kind` gesetzt. Jeder Eintrag unter `items` hat ein `label` und optional einen kurzen Erklärungstext in `text`. Für diese Folientypen lassen sich keine zusätzlichen Tabellen, Diagramme, Aufzählungen oder Einzelbilder angeben. Die Texte und Formen sind in PowerPoint einzeln bearbeitbar.
 
 | Folie | kind | Inhalt |
 |---|---|---|
@@ -137,7 +147,7 @@ Alle Nummern beginnen bei 1. Jeder Schritt bezieht sich auf den Zwischenstand na
 | `notes` | `slide` und `text` ersetzen die vollständigen Referentennotizen. |
 | `picture` | `slide`, `shape_id` und `image` mit `id` oder `url`. `fit: cover` erhält den Rahmen, `contain` passt das Bild vollständig ein. Bildunterschriften separat ändern. |
 | `cell` | `slide`, `shape_id`, `row`, `column`, `text`. Bei verbundenen Zellen die linke obere Zelle wählen. |
-| `chart` | `slide`, `shape_id`, `data` mit unverändertem `kind`, vollständigen `categories` und `series`. Nur unterstützte Säulen-, Balken- und Liniendiagramme. |
+| `chart` | `slide`, `shape_id`, `data` mit unverändertem `kind`, vollständigen `categories` und `series`. Unterstützt werden Säulen-, Balken-, Linien-, Kreis- und Ringdiagramme. |
 
 **Wichtig bei Diagrammen** – Der Datenersatz erzeugt die eingebettete Arbeitsmappe neu. Zusätzliche Blätter, Formeln und eigene Formatierungen dieser Arbeitsmappe werden dabei nicht übernommen. Extern verknüpfte und gemeinsam genutzte Diagrammdaten sind von der Bearbeitung ausgenommen.
 
@@ -157,7 +167,11 @@ Der bisherige Parameter `edits` kann für einzelne Textabschnitte ohne Vorschau 
 
 ## Editierbare Datenfolien
 
-Pro Folie eine Tabelle (bis zu acht Spalten und zehn Datenzeilen) oder ein Diagramm (`column`, `bar`, `line`). Jede der bis zu fünf Reihen muss für jede Kategorie einen Wert enthalten. Kurze Beschriftungen verwenden.
+Eine Tabelle kann beim Erstellen bis zu acht Spalten und 100 Datenzeilen enthalten. Der Generator verteilt lange Tabellen auf Folgefolien mit gleichbleibenden Spaltenbreiten und wiederholter Kopfzeile. `rows_per_slide` begrenzt die Zeilenzahl pro Folie auf 1 bis 10 (Standard 8). Beim Einfügen einer einzelnen Folie per `add` sind höchstens zehn Datenzeilen möglich.
+
+Mit `column_weights: [1, 3, 1]` und `column_alignments: ["left", "left", "right"]` erhält die Beschreibung mehr Platz und der Preis steht rechts. Beide Listen benötigen jeweils einen Wert pro Spalte. `header_color` und `stripe_color` erwarten sechs Hexadezimalstellen ohne #.
+
+Die Diagramme `column`, `bar` und `line` unterstützen bis zu fünf Datenreihen mit je einem Wert pro Kategorie. Für `pie` und `doughnut` ist eine Reihe mit bis zu acht nichtnegativen Werten und positiver Summe möglich. `show_values` steuert die Beschriftung, `show_legend` die Legende und `series[].color` die Reihenfarbe.
 
 ```json
 [

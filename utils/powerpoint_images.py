@@ -74,7 +74,7 @@ def add_picture(slide, spec, data, bounds, slot=None, gallery=False):
         box.text = spec.caption
         for paragraph in frame.paragraphs:
             paragraph.alignment = PP_ALIGN.CENTER
-            paragraph.font.size = Pt(11 if gallery else 13)
+            paragraph.font.size = Pt(16)
     return picture
 
 

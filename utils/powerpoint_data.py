@@ -1,0 +1,228 @@
+"""Editable PowerPoint tables and charts. All geometry is in English Metric Units."""
+from math import ceil
+import re
+from unicodedata import east_asian_width
+
+from pptx.chart.data import CategoryChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Inches, Pt
+
+
+KINDS = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+         "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE,
+         "doughnut": XL_CHART_TYPE.DOUGHNUT}
+
+
+def _display(value):
+    return value if isinstance(value, str) else format(value, ".15g")
+
+
+def _length(text):
+    return sum(2 if east_asian_width(c) in ("W", "F") else 1 for c in text)
+
+
+def _columns(table):
+    weights, alignments = [], []
+    for name, cells in zip(table.headers, zip(*table.rows)):
+        values = [_display(v).strip() for v in cells if v not in ("", "-", "–", "—")]
+        numbers = values and all(re.fullmatch(
+            r"(?:[€$£]\s*)?[+−-]?\d[\d.,' \u00a0]*(?:%|€|[$£]|EUR|USD|kg|cm|m|g|h)?", v
+        ) for v in values)
+        widths = sorted(_length(v) for v in values) or [0]
+        weights.append(max(10, min(22, _length(name)+2), min(39, widths[round(.85*(len(widths)-1))]+2)))
+        alignments.append("right" if numbers else "left")
+    return table.column_weights or weights, table.column_alignments or alignments
+
+
+def _lines(text, capacity):
+    lines = 0
+    for part in text.split("\n"):
+        used = 0
+        lines += 1
+        for word in part.split():
+            size = _length(word)
+            if used and used + 1 + size > capacity:
+                used = 0
+                lines += 1
+            if size > capacity:
+                lines += (size - 1) // capacity
+                size = (size - 1) % capacity + 1
+            used += size + bool(used)
+    return lines
+
+
+def _row_height(row, weights, width):
+    capacity = [max(1, int((width * weight / sum(weights) - Pt(15)) / Pt(8.5))) for weight in weights]
+    lines = max(_lines(_display(value), cap) for value, cap in zip(row, capacity))
+    return Pt(max(36, 20 * lines + 11))
+
+
+def _groups(rows, heights, capacity, maximum):
+    """Fit contiguous rows first, then even out the page lengths without adding pages."""
+    groups = [[]]
+    used = 0
+    for i, size in enumerate(heights):
+        if groups[-1] and (len(groups[-1]) >= maximum or used + size > capacity):
+            groups.append([])
+            used = 0
+        groups[-1].append(i)
+        used += size
+    # Moving only the boundary element preserves the original reading order.
+    for _ in range(maximum):
+        changed = False
+        for i in reversed(range(1, len(groups))):
+            a, b = groups[i-1:i+1]
+            if len(a) > len(b) + 1 and sum(heights[j] for j in b) + heights[a[-1]] <= capacity:
+                b.insert(0, a.pop())
+                changed = True
+        if not changed:
+            break
+    return [[rows[i] for i in group] for group in groups]
+
+
+def _continuation(spec, i, count, **changes):
+    title = spec.title if count == 1 else f"{spec.title} ({i}/{count})"
+    return spec.model_copy(update={**changes, "title": title, "notes": spec.notes if i == 1 else ""})
+
+
+def paginate(slides, style):
+    """Split only newly generated tables. Existing slide edit positions must remain stable."""
+    result = []
+    for spec in slides:
+        if spec.bullets and not (spec.table or spec.chart or spec.image or style.uses_template):
+            heights = [Pt(28 * _lines(b, 69) + 13) for b in spec.bullets]
+            groups = _groups(spec.bullets, heights, Inches(5.1), 6)
+            for i, group in enumerate(groups, 1):
+                result.append(_continuation(spec, i, len(groups), bullets=group))
+            continue
+        if not spec.table:
+            result.append(spec)
+            continue
+        table = spec.table
+        weights, alignments = _columns(table)
+        width = Inches(7.5 if spec.bullets or spec.text else 11.93)
+        header = _row_height(table.headers, weights, width)
+        heights = [_row_height(row, weights, width) for row in table.rows]
+        groups = _groups(table.rows, heights, Inches(5.2) - header, table.rows_per_slide)
+        for i, rows in enumerate(groups, 1):
+            part = table.model_copy(update={"rows": rows, "column_weights": weights, "column_alignments": alignments})
+            result.append(_continuation(spec, i, len(groups), table=part))
+    if len(result) > 100:
+        raise ValueError("Pagination produces more than 100 slides. Split the presentation.")
+    return result
+
+
+def contrast(color):
+    r, g, b = color
+    return RGBColor.from_string("102D40" if r*299+g*587+b*114 > 150000 else "FFFFFF")
+
+
+def add_table(slide, spec, bounds, style):
+    rows = [spec.headers, *spec.rows]
+    x, y, w, h = bounds
+    weights, alignments = _columns(spec)
+    heights = [_row_height(row, weights, w) for row in rows]
+    scale = min(1.45, h / sum(heights))
+    if scale < .93 and not style.uses_template:
+        raise ValueError("Table content exceeds the slide. Shorten text or adjust column_weights.")
+    table = slide.shapes.add_table(len(rows), len(weights), x, y, w, h).table
+    total = sum(weights)
+    edge = 0
+    for j, column in enumerate(table.columns):
+        stop = round(w * sum(weights[:j+1]) / total)
+        column.width = stop - edge
+        edge = stop
+    header = RGBColor.from_string(spec.header_color or style.accent_color or "102D40")
+    paper = RGBColor.from_string(style.background_color or "FFFFFF")
+    ink = RGBColor.from_string(style.text_color or "102D40")
+    stripe = RGBColor.from_string(spec.stripe_color) if spec.stripe_color else RGBColor(
+        *(round(.93*a + .07*b) for a, b in zip(paper, header)))
+    for i, row in enumerate(rows):
+        table.rows[i].height = int(heights[i] * scale)
+        fill = header if i == 0 else paper if i % 2 else stripe
+        for j, value in enumerate(row):
+            cell = table.cell(i, j)
+            own_color = (not style.uses_template or (not i and (spec.header_color or style.accent_color))
+                         or (i and not i % 2 and spec.stripe_color))
+            if own_color:
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = fill
+            cell.text = _display(value)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.text_frame.word_wrap = True
+            for p in cell.text_frame.paragraphs:
+                p.alignment = PP_ALIGN[alignments[j].upper()]
+                p.font.size = Pt(16)
+                p.font.bold = not i
+                if style.font_name:
+                    p.font.name = style.font_name
+                if own_color:
+                    p.font.color.rgb = contrast(fill) if not i or (spec.stripe_color and not i % 2) else ink
+
+
+def style_chart(chart, spec, style):
+    pie = spec.kind in ("pie", "doughnut")
+    defaults = style is not None and not style.uses_template
+    if style is not None:
+        chart.has_title = False
+        chart.has_legend = spec.show_legend if spec.show_legend is not None else pie or len(spec.series) > 1
+    elif spec.show_legend is not None:
+        chart.has_legend = spec.show_legend
+    if chart.has_legend and (style is not None or spec.show_legend is not None):
+        chart.legend.position = XL_LEGEND_POSITION.RIGHT if pie else XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+    if style and style.font_name:
+        chart.font.name = style.font_name
+    if defaults:
+        chart.font.size = Pt(16)
+        chart.font.color.rgb = RGBColor.from_string(style.text_color or "102D40")
+        if not pie:
+            chart.value_axis.has_major_gridlines = True
+            grid = chart.value_axis.major_gridlines.format.line
+            grid.width = Pt(0.65)
+            grid.color.rgb = RGBColor.from_string("D6DEE3")
+        if spec.kind in ("column", "bar"):
+            chart.plots[0].gap_width = 60
+    accent = style.accent_color if style else None
+    palette = [accent or "087B73", "D97537", "436AAF", "905F89", "909831", "4F95B0", "B04952", "58616B"]
+    for i, series in enumerate(chart.series):
+        if not (defaults or accent or spec.series[i].color):
+            continue
+        color = RGBColor.from_string(spec.series[i].color or palette[i])
+        if pie:
+            for j, point in enumerate(series.points):
+                point.format.fill.solid()
+                point.format.fill.fore_color.rgb = color if j == 0 else RGBColor.from_string(palette[j])
+        elif spec.kind == "line":
+            series.format.line.color.rgb = color
+            series.format.line.width = Pt(3)
+            series.smooth = False
+            series.marker.format.fill.solid()
+            series.marker.format.fill.fore_color.rgb = color
+            series.marker.format.line.color.rgb = color
+        else:
+            series.format.fill.solid()
+            series.format.fill.fore_color.rgb = color
+    if spec.show_values is not None:
+        plot = chart.plots[0]
+        plot.has_data_labels = spec.show_values
+        if spec.show_values:
+            plot.data_labels.show_value = True
+            plot.data_labels.font.size = Pt(16)
+            if pie and (defaults or accent or spec.series[0].color):
+                for point in chart.series[0].points:
+                    fill = point.format.fill.fore_color.rgb
+                    point.data_label.font.color.rgb = contrast(fill)
+                    point.data_label.font.bold = True
+                    point.data_label.font.size = Pt(16)
+
+
+def add_chart(slide, spec, bounds, style):
+    data = CategoryChartData()
+    data.categories = spec.categories
+    for series in spec.series:
+        data.add_series(series.name, series.values)
+    chart = slide.shapes.add_chart(KINDS[spec.kind], *bounds, data).chart
+    style_chart(chart, spec, style)

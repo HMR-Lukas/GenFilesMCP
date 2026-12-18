@@ -1,0 +1,130 @@
+{
+  "file_name": "Hafenkaffee_Vertriebsbericht",
+  "output_format": "both",
+  "quality_check": true,
+  "layout": {
+    "preset": "report",
+    "footer": "Hafenkaffee    /    Beispieldaten 2026",
+    "slide_numbers": true
+  },
+  "slides": [
+    {
+      "title": "Kaffee im Direktvertrieb",
+      "subtitle": "Vertriebsbericht für das erste Halbjahr 2026",
+      "notes": "Alle Angaben sind fiktive Beispieldaten."
+    },
+    {
+      "title": "Im Juni verkauften wir 50 % mehr als im Januar",
+      "visual_side": "left",
+      "chart": {
+        "kind": "column",
+        "categories": [
+          "Jan",
+          "Feb",
+          "Mär",
+          "Apr",
+          "Mai",
+          "Jun"
+        ],
+        "series": [
+          {
+            "name": "Pakete",
+            "values": [
+              140,
+              155,
+              175,
+              195,
+              205,
+              210
+            ]
+          }
+        ],
+        "show_values": true
+      },
+      "text": "In sechs Monaten verkauften wir 1.080 Pakete.\nVon Februar bis April stieg der Monatsabsatz um 40 Pakete. Danach kamen bis Juni noch 15 hinzu."
+    },
+    {
+      "title": "Stammkunden kauften jedes zweite Paket",
+      "chart": {
+        "kind": "doughnut",
+        "categories": [
+          "Stammkunden",
+          "Erstkäufer",
+          "Geschenke"
+        ],
+        "series": [
+          {
+            "name": "Pakete",
+            "values": [
+              540,
+              360,
+              180
+            ]
+          }
+        ],
+        "show_values": true
+      },
+      "text": "360 Pakete gingen an Erstkäufer.\nBei dieser Gruppe testen wir, ob eine Brühanleitung im Paket zu mehr Nachbestellungen führt."
+    },
+    {
+      "title": "Drei Sorten für das Probierpaket",
+      "table": {
+        "headers": [
+          "Kaffee",
+          "Geschmacksprofil",
+          "Preis pro 250 g"
+        ],
+        "rows": [
+          [
+            "El Molino",
+            "Milchschokolade, Orange und geröstete Mandeln",
+            "12,90 €"
+          ],
+          [
+            "Yirgacheffe",
+            "Jasmin und Pfirsich",
+            "14,50 €"
+          ],
+          [
+            "Serra Azul",
+            "Haselnuss und dunkler Kakao",
+            "11,80 €"
+          ]
+        ]
+      },
+      "notes": "Die drei Sorten kosten einzeln zusammen 39,20 Euro."
+    },
+    {
+      "title": "Im Juli vergleichen wir zwei Versandvarianten",
+      "kind": "comparison",
+      "items": [
+        {
+          "label": "Mit Brühanleitung",
+          "text": "Die Hälfte der Erstkäufer erhält zu jeder Sorte eine Empfehlung zu Mahlgrad, Wassermenge und Brühzeit."
+        },
+        {
+          "label": "Ohne Anleitung",
+          "text": "Die andere Hälfte erhält das bisherige Paket. Preis, Kaffeesorten und Versandzeit bleiben gleich."
+        }
+      ]
+    },
+    {
+      "title": "Wie wir über die Anleitung entscheiden",
+      "kind": "summary",
+      "items": [
+        {
+          "label": "Bestellungen zuordnen",
+          "text": "Wir teilen die Erstkäufer zufällig auf die beiden Gruppen auf."
+        },
+        {
+          "label": "Nachbestellungen zählen",
+          "text": "Für jede Gruppe messen wir, wie viele Kunden innerhalb von 28 Tagen erneut kaufen."
+        },
+        {
+          "label": "Kosten abwägen",
+          "text": "Wir führen die Anleitung ein, wenn der zusätzliche Ertrag die Druck- und Versandkosten deckt."
+        }
+      ]
+    }
+  ]
+}

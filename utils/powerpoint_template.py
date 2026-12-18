@@ -4,6 +4,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
 from pptx import Presentation
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import PP_PLACEHOLDER as PH
 from pptx.opc.constants import CONTENT_TYPE as CT
@@ -96,8 +97,8 @@ def choose_layout(deck, spec, cover):
         if spec.image or spec.images:
             pictures = types.count(PH.PICTURE)
             needed = len(spec.images) or 1
-            suitable = pictures == needed and (not spec.bullets or count > 0)
-            paired = count == 2 and (spec.bullets or needed == 2) and types.count(PH.OBJECT) == 2
+            suitable = pictures == needed and (not (spec.bullets or spec.text) or count > 0)
+            paired = count == 2 and (spec.bullets or spec.text or needed == 2) and types.count(PH.OBJECT) == 2
             return (title, suitable, pictures == 0, bool(paired), count == 1, PH.OBJECT in types, -count)
         if cover:
             return (PH.SUBTITLE in types, PH.CENTER_TITLE in types, title, -count)
@@ -144,8 +145,9 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
         media = find({PH.TABLE})
     if spec.chart:
         media = find({PH.CHART})
-    if spec.image and spec.bullets and media is None and len(bodies) > 1:
-        media = bodies[1]
+    paired = bool((spec.image or spec.table or spec.chart) and (spec.bullets or spec.text))
+    if paired and media is None and len(bodies) > 1:
+        body, media = sorted(bodies[:2], key=lambda shape: shape.left or 0, reverse=spec.visual_side == "left")
 
     def usable(shape):
         return (shape is not None and shape.left is not None and shape.top is not None
@@ -154,24 +156,35 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
     pictures = [p for p in slide.placeholders if p.placeholder_format.type == PH.PICTURE and usable(p)]
     if spec.images and len(pictures) == len(spec.images):
         media = pictures[0]
-    if spec.image and not usable(media):
+    if not usable(media):
         media = None
     bounds = (width // 20, height // 4, width * 9 // 10, height * 2 // 3)
     if usable(body):
         bounds = body.left, body.top, body.width, body.height
-    elif not cover and (spec.bullets or not usable(media)):
+    elif not cover and (spec.bullets or spec.text or not usable(media)):
         fallbacks.append("content")
         body = None
     x, y, w, h = bounds
-    if spec.bullets:
+    if spec.bullets or spec.text:
         if body is None:
             body = slide.shapes.add_textbox(*bounds)
             body.text_frame.word_wrap = True
             media = None
-        write(body, "\n".join(spec.bullets), 0.25, 20)
-        if spec.image and media is None:
-            body.width = w * 48 // 100
-            bounds = x + w * 52 // 100, y, w * 48 // 100, h
+        write(body, spec.text or "\n".join(spec.bullets), 0.25, 20)
+        if spec.text:
+            for para in body.text_frame.paragraphs:
+                props = para._p.get_or_add_pPr()
+                props.set("marL", "0")
+                props.set("indent", "0")
+                props.insert_element_before(OxmlElement("a:buNone"), "a:defRPr", "a:extLst")
+        if paired and media is None:
+            body.width = w * (48 if spec.image else 35) // 100
+            media_width = w * 96 // 100 - body.width
+            if spec.visual_side == "left":
+                body.left = x + w - body.width
+                bounds = x, y, media_width, h
+            else:
+                bounds = x + w - media_width, y, media_width, h
     if usable(media):
         bounds = media.left, media.top, media.width, media.height
     regions = [bounds]

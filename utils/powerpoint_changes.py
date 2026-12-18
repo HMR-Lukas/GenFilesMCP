@@ -16,10 +16,12 @@ from tools.powerpoint_tool import append_slides, _load_image
 from utils.file_limits import MAX_EXPANDED, check_office
 from utils.powerpoint_images import picture_geometry
 from utils.powerpoint_models import PowerPointLayout
+from utils.powerpoint_data import style_chart
 from utils.powerpoint_quality import template_signature
 
 
-CHART_KINDS = {XL_CHART_TYPE.COLUMN_CLUSTERED: "column", XL_CHART_TYPE.BAR_CLUSTERED: "bar",
+CHART_KINDS = {XL_CHART_TYPE.PIE: "pie", XL_CHART_TYPE.DOUGHNUT: "doughnut",
+               XL_CHART_TYPE.COLUMN_CLUSTERED: "column", XL_CHART_TYPE.BAR_CLUSTERED: "bar",
                XL_CHART_TYPE.LINE: "line", XL_CHART_TYPE.LINE_MARKERS: "line"}
 
 
@@ -132,6 +134,7 @@ def _replace_chart(shape, data):
     for series in data.series:
         values.add_series(series.name, series.values)
     chart.replace_data(values)
+    style_chart(chart, data, None)
     return {"before": info, "after": data.model_dump(), "workbook_rebuilt": True}
 
 
@@ -209,7 +212,18 @@ def _existing_style(deck, file_id, content):
         accent = bar._element.xpath("./p:spPr/a:solidFill/a:srgbClr/@val")
         if not (bg and fg and accent):
             continue
-        return PowerPointLayout(text_color=bg[0] if cover else fg[0], background_color=fg[0] if cover else bg[0],
+        footer = ""
+        numbered = False
+        for page in deck.slides:
+            for shape in page.shapes:
+                if shape.name == "GenFiles footer" and shape.has_text_frame and len(shape.text) <= 80:
+                    footer = shape.text
+                elif shape.name == "GenFiles slide number":
+                    numbered = True
+            if footer or numbered:
+                break
+        return PowerPointLayout(footer=footer, slide_numbers=numbered,
+                                text_color=bg[0] if cover else fg[0], background_color=fg[0] if cover else bg[0],
                                 accent_color=accent[0], font_name=title.text_frame.paragraphs[0].font.name)
     return master
 
@@ -231,6 +245,8 @@ def apply_changes(source, body, request, url):
                 slide = deck.slides[change.slide - 1]
             entry = change.model_dump(exclude={"content", "image", "data", "replacement", "text", "expected"})
             if op == "add":
+                if change.content.table and len(change.content.table.rows) > 10:
+                    raise ValueError("An add operation creates one slide. Split tables above ten rows into separate changes.")
                 name = deck.part.package.next_partname("/ppt/slides/slide%d.xml")
                 style = _existing_style(deck, body.file_id, change.content)
                 append_slides(deck, [change.content], style, request, url)
@@ -261,6 +277,12 @@ def apply_changes(source, body, request, url):
             plan.append(entry)
         except ValueError as exc:
             raise ValueError(f"Change {step} ({op}): {exc}") from None
+    if any(change.op in ("move", "duplicate", "delete", "add") for change in body.changes):
+        for number, slide in enumerate(deck.slides, 1):
+            for shape in slide.shapes:
+                if shape.name == "GenFiles slide number":
+                    for node in shape._element.xpath('.//a:fld[@type="slidenum"]/a:t'):
+                        node.text = str(number)
     output = BytesIO()
     deck.save(output)
     check_office(output, "pptx")
