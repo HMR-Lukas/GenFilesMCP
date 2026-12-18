@@ -7,12 +7,14 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
 from utils.authorization import _get_bearer_token
 from utils.download_file import download_file
 from utils.design_library import load_powerpoint_template
+from utils.powerpoint_layout import columns, fit, gallery_regions, height, line_count, plan
 from utils.powerpoint_models import PowerPointLayout
 from utils.powerpoint_data import add_chart, add_table, paginate, contrast
 from utils.powerpoint_images import add_background, add_picture, background_stream, gallery_cells
@@ -56,6 +58,8 @@ def _style_slide(slide, spec, cover, style):
     bar.fill.solid()
     bar.fill.fore_color.rgb = accent
     bar.line.fill.background()
+    if style.adaptive:
+        return
     if cover:
         _text(slide.shapes.title, spec.title, (0.6, 2.2, 12.13, 2), 50, paper, style.font_name, True)
         subtitle_color = paper if contrast(ink) == contrast(accent) else accent
@@ -112,6 +116,117 @@ def _body(slide, spec, style):
         visual_width = 7.5 if data else 5.93
         left = 12.63 - visual_width if spec.visual_side == "right" else .7
         return Inches(left), Inches(1.7), Inches(visual_width), Inches(5.2)
+
+
+def _compose(slide, spec, style, layout, cover):
+    """Render the planned typography and return separate content and visual regions."""
+    name = layout.name
+    slide._element.cSld.set("name", "GenFiles " + name)
+    title = slide.shapes.title
+    ink = RGBColor.from_string(style.text_color or "102D40")
+    paper = RGBColor.from_string(style.background_color or "FFFFFF")
+    accent = RGBColor.from_string(style.accent_color or "087B73")
+    bar = next(s for s in slide.shapes if s.name == "GenFiles accent")
+
+    def box(shape, value, rect, maximum, color=ink, bold=False, center=False,
+            middle=False, gap=0, minimum=18, bullet=False):
+        x, y, w, h = rect
+        width = w - (35 if bullet else 0)
+        size = fit(value, width, h, maximum, minimum, gap)
+        if height(value, width, size, gap) > h + 2:
+            raise ValueError(f"Shorten the text on '{spec.title}' or use automatic pagination.")
+        _text(shape, value, tuple(p/72 for p in rect), size, color, style.font_name, bold)
+        frame = shape.text_frame
+        frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        if shape == title:
+            # Keep the original placeholder position for edits while aligning visible text.
+            shape.left = Inches(.6)
+            frame.margin_left = Pt(x) - shape.left
+            shape.width = Pt(w) + frame.margin_left
+        frame.vertical_anchor = MSO_ANCHOR.MIDDLE if middle else MSO_ANCHOR.TOP
+        for i, para in enumerate(frame.paragraphs):
+            para.space_before = Pt(gap if i else 0)
+            para.space_after = Pt(0)
+            para.line_spacing = 1.0
+            if center:
+                para.alignment = PP_ALIGN.CENTER
+            if bullet:
+                props = para._p.get_or_add_pPr()
+                props.set("marL", str(Pt(26)))
+                props.set("indent", str(-Pt(23)))
+                props.insert_element_before(OxmlElement("a:buChar"), "a:tabLst", "a:defRPr", "a:extLst")
+                props.find(qn("a:buChar")).set("char", "\u2022")
+
+    def body(value, rect, maximum, **options):
+        shape = slide.placeholders[1] if spec.bullets and not slide.placeholders[1].text else slide.shapes.add_textbox(0, 0, 0, 0)
+        box(shape, value, rect, maximum, bullet=bool(spec.bullets), gap=10, **options)
+
+    def region(*values):
+        return tuple(Pt(n) for n in values)
+
+    if cover:
+        center = name == "centered"
+        y = 222 if name == "divider" else 140
+        if not spec.subtitle:
+            y = 160
+        if center:
+            bar.left = Pt(442)
+        bar.top = Pt(y-18)
+        title_h = 165 if spec.subtitle else 230
+        if spec.subtitle:
+            points = fit(spec.title, 858, title_h, 58 if name == "divider" else 50)
+            title_h = min(title_h, round(height(spec.title, 858, points)) + 15)
+        box(title, spec.title, (50, y, 858, title_h), 58 if name == "divider" else 50,
+            paper, True, center, not spec.subtitle, minimum=16)
+        if spec.subtitle:
+            subtitle_color = paper if contrast(ink) == contrast(accent) else accent
+            box(slide.placeholders[1], spec.subtitle, (50, y+title_h+2, 858, 492-y-title_h),
+                25, subtitle_color, center=center, minimum=14)
+        return [], None
+
+    value = spec.text or "\n".join(spec.bullets)
+    full = region(50, 123, 859, 373)
+    visual = full
+    regions = [full]
+    if name == "editorial":
+        box(title, spec.title, (50, 116, 324, 348), 40, ink, True, middle=True)
+        body(value, (407, 116, 500, 356), 26, middle=True)
+        bar.top = Pt(94)
+        return regions, visual
+    size = 36 if line_count(spec.title, 852, 36) == 1 else 30
+    box(title, spec.title, (50, 32, 859, 84), size, ink, True, minimum=14)
+    if name in ("columns", "list_columns"):
+        content = columns(spec)
+        width = 377 if spec.bullets else 412
+        size = min(fit(t, width, 363, 29, 18, 10) for t in content)
+        tallest = max(height(t, width, size, 10) for t in content)
+        offset = round((363 - tallest) * .38)
+        for i, text in enumerate(content):
+            body(text, (50 + i*443, 125+offset, 412, 367-offset), size)
+    elif name == "statement":
+        body(value, (88, 136, 784, 322), 42, bold=True, middle=True)
+    elif name in ("list", "prose"):
+        body(value, (50, 124, 859, 368), 30 if len(value) < 225 else 24, middle=len(value) < 350)
+    elif name == "data_band":
+        body(value, (50, 118, 859, 55), 23, bold=True)
+        visual = region(50, 185, 859, 309)
+    elif name in ("product", "split", "data_story", "dashboard"):
+        tw = layout.text_width
+        vw = 830 - tw
+        tx, vx = (50, 909-vw) if layout.side == "right" else (909-tw, 50)
+        visual = region(vx, 123, vw, 373)
+        if name == "dashboard":
+            regions = [region(tx, 123, tw, 373)]
+        else:
+            body(value, (tx, 123, tw, 373), 31 if name == "product" else 25,
+                 middle=True, bold=name == "product" and len(value) < 120)
+            if name == "product" and not spec.image.caption:
+                visual = region(vx, 117, vw, 384)
+    elif name == "panorama":
+        visual = region(0, 119, 959, 380)
+    elif spec.images:
+        regions = gallery_regions(full, name)
+    return regions if spec.items or spec.images else [visual], visual
 
 
 def _load_image(spec, request, url):
@@ -176,7 +291,23 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
 
     dimensions = deck.slide_width, deck.slide_height
     expected = []
+    previous = None
     for number, spec in enumerate(slides, len(deck.slides) + 1):
+        layout = None
+        if style.uses_template or not style.adaptive:
+            if spec.composition != "auto" or (spec.items and spec.chart):
+                raise ValueError("Custom compositions and KPI dashboards require adaptive layout without a template.")
+        else:
+            image = spec.image or (spec.images[0] if spec.images else None)
+            ratio = None
+            if image:
+                try:
+                    width, height_px = load(image)[1]
+                    ratio = width / height_px
+                except (ValueError, OSError, SyntaxError) as error:
+                    reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
+                    raise ValueError(f"Slide {number} image (picture 1): {reason}") from None
+            previous = layout = plan(spec, previous, ratio)
         cover = not (spec.text or spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
         slots = []
         if style.uses_template:
@@ -194,12 +325,15 @@ def append_slides(deck, slides, style, request, url, quality_check=False):
             slide = deck.slides.add_slide(deck.slide_layouts[index])
             _style_slide(slide, spec, cover, style)
             bounds = (Inches(0.7), Inches(1.7), Inches(11.93), Inches(5.2))
-            if spec.bullets or spec.text:
-                bounds = _body(slide, spec, style) or bounds
-            regions = [bounds]
+            if layout:
+                regions, bounds = _compose(slide, spec, style, layout, cover)
+            else:
+                if spec.bullets or spec.text:
+                    bounds = _body(slide, spec, style) or bounds
+                regions = [bounds]
         if spec.items:
             start = len(slide.shapes)
-            add_section_content(slide, spec, regions, style)
+            add_section_content(slide, spec, regions, style, layout.name if layout else None)
             if expected:
                 expected[-1].regions = regions
                 expected[-1].content_ids = {s.shape_id for i, s in enumerate(slide.shapes) if i >= start}

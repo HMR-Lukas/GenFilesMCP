@@ -8,7 +8,34 @@ Die [Beispielanfrage](../example/powerpoint/report.json) lässt sich direkt als 
 
 Ohne Vorlage stehen über `layout.preset` die Designs `report` (Standard), `editorial`, `minimal` und `classic` zur Wahl. Eine Vorlage hat Vorrang. Mit `layout.footer` und `layout.slide_numbers` erhalten Inhaltsfolien eine Fußzeile und eine dynamische Foliennummer.
 
-Kombiniere `text` für Fließtext oder `bullets` für Stichpunkte mit einem einzelnen `image`, `chart` oder einer `table`. Das Feld `visual_side` auf der Folie legt die Seite des Bildes, des Diagramms oder der Tabelle fest. Der Standard ist `right`, alternativ ist `left` möglich.
+Kombiniere `text` für Fließtext oder `bullets` für Stichpunkte mit einem einzelnen `image`, `chart` oder einer `table`. Das Feld `visual_side` auf der Folie legt die Seite des Bildes, des Diagramms oder der Tabelle fest. Mit `left` oder `right` legst du die Platzierung fest. Lässt du das Feld weg, kann der Generator die Seite wechseln.
+
+## Automatische Layoutauswahl
+
+[Beispiel mit acht Folien](../example/powerpoint/adaptive.json) für `generate_powerpoint`. Ohne Vorlage ist `layout.adaptive` standardmäßig aktiv. Für die meisten Anfragen genügt der Inhalt. Der Generator berücksichtigt Bildformat, Wortlängen, verfügbare Fläche und die vorangegangene Folie. Die Auswahl erfolgt lokal mit festen Regeln und benötigt keinen zusätzlichen KI-Dienst.
+
+> Erstelle eine Präsentation mit fiktiven Quartalszahlen für eine Rösterei. Zeige drei Kennzahlen neben einem editierbaren Säulendiagramm auf einer Folie. Hebe auf der nächsten Folie eine einzelne Kennzahl hervor. Vergleiche zwei Vertriebswege. Schließe mit drei Handlungsempfehlungen. Wähle die Layouts automatisch und liefere PPTX und PDF mit Qualitätsprüfung.
+
+Bei Bedarf lässt sich eine passende Variante über `slides[].composition` auswählen. Die folgenden 35 Varianten verwenden native PowerPoint-Objekte.
+
+| Inhalt | Varianten |
+|---|---|
+| Titel, optional Untertitel | `hero`, `centered`, zusätzlich `divider` bei `kind: "section"` |
+| Fließtext | `prose`, `statement` bis 150 Zeichen, `editorial` bis 400 Zeichen und 72 Titelzeichen, `columns` für mehrere Absätze |
+| Stichpunkte | `list`, ab vier Punkten auch `list_columns` |
+| Einzelbild | `image`, `panorama` |
+| Bild mit Text oder Liste | `split`, `product` |
+| Galerie | `gallery`, bei drei Bildern ohne feste Spaltenzahl auch `feature`, `image_strip` |
+| Daten | `chart`, `table`, mit Begleittext oder Liste `data_story`, mit kurzem Diagrammtext bis 90 Zeichen ohne feste Seite auch `data_band` |
+| Agenda | `agenda`, `index` |
+| Zusammenfassung | `summary`, `brief`, bei drei Einträgen auch `bento` |
+| Kennzahlen | `kpi`, bei einem Wert auch `big_number`, mit zusätzlichem `chart` automatisch `dashboard` |
+| Ablauf | `timeline` oder `process` passend zu `kind`, alternativ `steps` für beide |
+| Weitere strukturierte Folien | `roadmap`, `swot`, `comparison` und für Vergleiche auch `before_after` |
+
+Lange Absätze, Listen und umfangreiche Abläufe können mehrere Folien ergeben. Die Notizen bleiben auf der ersten Folie. Tabellen wiederholen Kopfzeile und Einleitung. Insgesamt sind höchstens 100 Folien möglich. Eine einzelne Bearbeitung mit `add` erzeugt weiterhin genau eine Folie. Bei dichtem Inhalt empfiehlt sich die PDF-Prüfung, da Schriftmetriken beim Öffnen abweichen können.
+
+Mit `layout.adaptive: false` bleibt die bisherige Platzierung aktiv. PPTX- und POTX-Vorlagen verwenden immer ihren eigenen Master und `layout_name`. Beide Betriebsarten unterstützen keine explizite Komposition und kein kombiniertes KPI-Diagramm.
 
 ## Phase 0 – Bewertung vom 17.12.2026
 

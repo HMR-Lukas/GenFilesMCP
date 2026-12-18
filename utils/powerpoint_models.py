@@ -28,6 +28,7 @@ Color = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{6}$")]
 class PowerPointLayout(BaseModel, extra="forbid"):
     preset: Literal["report", "editorial", "minimal", "classic"] | None = Field(
         None, description="New decks default to report. Omit for a template.")
+    adaptive: bool = Field(True, description="Choose a composition for each slide. Templates keep their own layout.")
     footer: str = Field("", max_length=80)
     slide_numbers: bool = False
     template_name: str | None = Field(None, min_length=1, max_length=100)
@@ -122,6 +123,13 @@ class Slide(BaseModel, extra="forbid"):
     kind: Literal["auto", "agenda", "section", "kpi", "timeline", "roadmap", "process",
                   "comparison", "swot", "summary"] = "auto"
     items: list[SlideItem] = Field(default_factory=list, max_length=8)
+    composition: Literal[
+        "auto", "hero", "centered", "divider", "statement", "editorial", "columns", "prose",
+        "list", "list_columns", "split", "product", "image", "panorama", "data_story", "data_band",
+        "chart", "table", "gallery", "image_strip", "feature", "agenda", "index", "summary",
+        "brief", "bento", "kpi", "big_number", "dashboard", "timeline", "process", "steps",
+        "roadmap", "comparison", "before_after", "swot"
+    ] = Field("auto", description="Optional composition override for compatible content without a template.")
     layout_name: str | None = Field(None, min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
     text: str = Field("", max_length=1200, description="Plain paragraphs instead of bullets. May accompany one image, chart or table.")
@@ -150,7 +158,7 @@ class Slide(BaseModel, extra="forbid"):
         if self.kind == "auto" and self.items:
             raise ValueError("Select a slide kind for items.")
         if self.kind != "auto":
-            if self.text or self.bullets or self.image or self.table or self.chart or (self.subtitle and self.kind != "section"):
+            if self.text or self.bullets or self.image or self.table or (self.chart and self.kind != "kpi") or (self.subtitle and self.kind != "section"):
                 raise ValueError("Use items for structured slides and subtitle only for section dividers.")
             low, high = {"section": (0, 0), "agenda": (2, 8), "summary": (1, 5), "comparison": (2, 2),
                          "kpi": (1, 4), "swot": (4, 4)}.get(self.kind, (2, 6))

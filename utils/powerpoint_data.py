@@ -9,6 +9,8 @@ from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
+from utils.powerpoint_layout import split_content
+
 
 KINDS = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
          "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE,
@@ -88,30 +90,39 @@ def _continuation(spec, i, count, **changes):
 
 
 def paginate(slides, style):
-    """Split only newly generated tables. Existing slide edit positions must remain stable."""
+    """Plan continuations before rendering. Edit operations never change slide count."""
     result = []
     for spec in slides:
-        if spec.bullets and not (spec.table or spec.chart or spec.image or style.uses_template):
+        if style.adaptive and not style.uses_template:
+            parts = split_content(spec)
+        elif spec.bullets and not (spec.table or spec.chart or spec.image or style.uses_template):
             heights = [Pt(28 * _lines(b, 69) + 13) for b in spec.bullets]
-            groups = _groups(spec.bullets, heights, Inches(5.1), 6)
-            for i, group in enumerate(groups, 1):
-                result.append(_continuation(spec, i, len(groups), bullets=group))
-            continue
-        if not spec.table:
-            result.append(spec)
-            continue
-        table = spec.table
-        weights, alignments = _columns(table)
-        width = Inches(7.5 if spec.bullets or spec.text else 11.93)
-        header = _row_height(table.headers, weights, width)
-        heights = [_row_height(row, weights, width) for row in table.rows]
-        groups = _groups(table.rows, heights, Inches(5.2) - header, table.rows_per_slide)
-        for i, rows in enumerate(groups, 1):
-            part = table.model_copy(update={"rows": rows, "column_weights": weights, "column_alignments": alignments})
-            result.append(_continuation(spec, i, len(groups), table=part))
-    if len(result) > 100:
-        raise ValueError("Pagination produces more than 100 slides. Split the presentation.")
+            parts = [{"bullets": group} for group in _groups(spec.bullets, heights, Inches(5.1), 6)]
+        else:
+            parts = [{}]
+        if spec.table:
+            parts = _table_parts(spec, parts)
+        for i, part in enumerate(parts, 1):
+            result.append(_continuation(spec, i, len(parts), **part))
+        if len(result) > 100:
+            raise ValueError("Pagination produces more than 100 slides. Split the presentation.")
     return result
+
+
+def _table_parts(spec, parts):
+    table = spec.table
+    weights, alignments = _columns(table)
+    width = Inches(7.5 if spec.bullets or spec.text else 11.93)
+    header = _row_height(table.headers, weights, width)
+    heights = [_row_height(row, weights, width) for row in table.rows]
+    groups = _groups(table.rows, heights, Inches(5.2) - header, table.rows_per_slide)
+    tables = [table.model_copy(update={"rows": rows, "column_weights": weights, "column_alignments": alignments})
+              for rows in groups]
+    if len(parts) == 1:
+        return [{**parts[0], "table": t} for t in tables]
+    # Do not associate arbitrary fragments of a long explanation with different rows.
+    # Repeat the introduction alongside each table, then continue the narrative.
+    return [{**parts[0], "table": t} for t in tables] + parts[1:]
 
 
 def contrast(color):

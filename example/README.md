@@ -26,6 +26,8 @@ Upload the [original summary](word/review/summary.docx) and try the [review prom
 
 ## Excel and PowerPoint
 
+The [adaptive PowerPoint example](powerpoint/adaptive.json) combines KPIs with an editable chart, a single highlighted number and a three-part summary. Send it as the body of `generate_powerpoint`.
+
 Use the [six-slide sales report](powerpoint/report.json) as the body of `generate_powerpoint`. It uses fictional data, editable charts and a table. It requests both PPTX and PDF with a layout check.
 
 Try the [workbook and presentation prompts](../docs/usage.md#create-a-workbook-or-presentation). These earlier outputs are available for reference.

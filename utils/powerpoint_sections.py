@@ -16,7 +16,7 @@ def _grid(bounds, columns, rows, gap):
         yield x + i % columns * (width + gap), y + i // columns * (height + gap), width, height
 
 
-def add_section_content(slide, spec, regions, style):
+def add_section_content(slide, spec, regions, style, composition=None):
     x, y, w, h = regions[0]
     items, kind = spec.items, spec.kind
     count = len(items)
@@ -67,6 +67,58 @@ def add_section_content(slide, spec, regions, style):
             p.font.size = Pt(points)
             p.font.bold = bold
             color(p.font.color, accent)
+
+    if composition == "big_number":
+        item = items[0]
+        text(item.value, x, y, w, h*.49, 90, bold=True, accent=True, center=True)
+        text(item.label, x, y+h*.49, w, h*.19, 28, bold=True, center=True)
+        text(item.text, x+w*.09, y+h*.7, w*.82, h*.3, 21, center=True, anchor=MSO_ANCHOR.TOP)
+        return
+
+    if composition == "dashboard":
+        # A narrow rail beside the chart still uses normal-sized type.
+        scale = 1
+        row = h / count
+        for i, item in enumerate(items):
+            top = y + row*i
+            split = .55 if item.text else 1
+            text(item.value, x, top, w*.43, row*split, 27, accent=True, bold=True)
+            text(item.label, x+w*.46, top, w*.54, row*split, 17, bold=True)
+            text(item.text, x, top+row*split, w, row*(1-split), 15, anchor=MSO_ANCHOR.TOP)
+        return
+
+    if composition in ("index", "steps", "before_after"):
+        rows = ceil(count/2) if composition == "index" else count
+        cells = _grid(regions[0], 2 if composition == "index" else 1, rows, gap)
+        for i, (item, (left, top, width, row)) in enumerate(zip(items, cells)):
+            number = composition != "before_after"
+            if number:
+                text(f"{i+1:02}", left, top, width*.12, row, 23, bold=True, accent=True)
+            start = left + (width*.14 if number else 0)
+            if composition == "index":
+                text(item.label, start, top, width*.85, row*(.42 if item.text else 1), 19, bold=True)
+                text(item.text, start, top+row*.43, width*.85, row*.57, 16, anchor=MSO_ANCHOR.TOP)
+            else:
+                text(item.label, start, top, width*(.33 if number else .39), row, 21, bold=True, accent=True)
+                text(item.text, left+width*.49, top, width*.51, row, 18)
+        return
+
+    if composition in ("bento", "brief"):
+        if composition == "bento":
+            cells = [(x, y, w*.46, h), (x+w*.5, y, w*.5, h*.47),
+                     (x+w*.5, y+h*.53, w*.5, h*.47)]
+        else:
+            cols = count if count <= 3 else 3 if count == 5 else 2
+            cells = _grid(regions[0], cols, ceil(count/cols), gap)
+        for i, (item, (left, top, width, row)) in enumerate(zip(items, cells)):
+            lead = i == 0 and composition == "bento"
+            text(item.label, left, top, width, row*(.4 if item.text else 1),
+                 32 if lead else 22, bold=True, accent=True,
+                 anchor=MSO_ANCHOR.BOTTOM if item.text else MSO_ANCHOR.MIDDLE)
+            text(item.text, left, top+row*.44, width, row*.56, 22 if lead else 17,
+                 anchor=MSO_ANCHOR.TOP)
+        return
+
 
     if kind in ("agenda", "summary", "roadmap"):
         row = min(h // count, round(Pt(100) * scale))

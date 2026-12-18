@@ -198,9 +198,10 @@ def _existing_style(deck, file_id, content):
         return master
     for slide in deck.slides:
         title = slide.shapes.title
-        if title is None or title.left != Inches(.6) or title.top not in (Inches(.45), Inches(2.2)):
+        named = slide._element.cSld.get("name", "").startswith("GenFiles ")
+        if title is None or (not named and (title.left != Inches(.6) or title.top not in (Inches(.45), Inches(2.2)))):
             continue
-        cover = title.top == Inches(2.2)
+        cover = slide.slide_layout == deck.slide_layouts[0] if named else title.top == Inches(2.2)
         # Older decks predate the named accent. Check its exact geometry as well.
         bar = next((s for s in slide.shapes if s.name == "GenFiles accent" or
                     (s.left == Inches(.7) and s.width == Inches(1.05) and s.height == Inches(.07)

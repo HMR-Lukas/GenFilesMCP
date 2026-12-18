@@ -132,7 +132,7 @@ class RepairIntegration(unittest.TestCase):
                 patch("utils.office_export.upload_file", return_value=('{"url":"ok"}', {})) as upload, \
                 patch("utils.office_export.convert_to_pdf", wraps=convert_to_pdf) as convert:
             result = json.loads(generate_powerpoint([Slide(title=title)], "Plan", {}, "", False, "",
-                                output_format="both", quality_check=True, layout=PowerPointLayout(font_name="Carlito")))
+                                output_format="both", quality_check=True, layout=PowerPointLayout(font_name="Carlito", adaptive=False)))
             self.assertEqual(convert.call_count, 2)
             report = result["quality"]
             self.assertTrue(report["layout_adjustment"]["applied"], report)
