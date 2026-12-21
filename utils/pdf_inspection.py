@@ -55,7 +55,7 @@ def _logical_word(text):
     return text
 
 
-def _preview(run, directory, pages, single, *, raster_end=None, word_bounds=None, fills=None):
+def _preview(run, directory, pages, single, *, raster_end=None, word_bounds=None, fills=None, contrast=None):
     size = 1600 if single else 440 if len(pages) > 6 else 600
     start, end = (1, raster_end) if raster_end else (pages[0], pages[-1])
     run("pdftoppm", "-png", "-scale-to", size, "-f", start, "-l", end, "input.pdf", "page")
@@ -76,6 +76,8 @@ def _preview(run, directory, pages, single, *, raster_end=None, word_bounds=None
                                                 int(end_y * image.height)))
                 ink = body.point(lambda value: 255 if value < 230 else 0).getbbox()
                 fills.append(round(100 * ink[3] / body.height) if ink else 0)
+            if contrast is not None:
+                contrast.measure(number, image)
             if number in pages:
                 files.append(image.convert("RGB"))
     output = BytesIO()
@@ -163,6 +165,10 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
             font_lines = run("pdffonts", "-l", end, "input.pdf").decode(errors="replace").splitlines()[2:]
             fonts = sorted({line.split()[0].split("+")[-1] for line in font_lines if line.strip()})
             excel = source is not None and extension == "xlsx"
+            contrast = None
+            if extension == "pptx" and source is not None and end == count:
+                from utils.powerpoint_contrast import ContrastReview
+                contrast = ContrastReview()
             if excel:
                 from utils.excel_quality import inspect_workbook
                 outline = _sheet_outline(run, end)
@@ -175,7 +181,7 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
                     pages = sorted(list(dict.fromkeys(starts + pages))[:max(6, min(len(starts), 12))])
             else:
                 report = compare_content(rendered, fonts, source, extension, complete=end == count,
-                                         slide_boxes=slide_boxes)
+                                         slide_boxes=slide_boxes, contrast=contrast)
             report.update(page_count=count, pages_checked=end, preview_pages=pages, pdf_fonts=[name[:120] for name in fonts[:80]])
             if edges:
                 report["warnings"].append({"code": "text_near_page_edge", "pages": sorted(set(edges))})
@@ -184,7 +190,12 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
                 raster_end = count
                 report["body_fill_percent"] = []
             preview, blank = _preview(run, root, pages, preview_page is not None, raster_end=raster_end,
-                                      word_bounds=word_bounds, fills=report.get("body_fill_percent"))
+                                      word_bounds=word_bounds, fills=report.get("body_fill_percent"), contrast=contrast)
+            if contrast is not None:
+                report["visual"] = {"contrast_checked": contrast.checked, "low_contrast": len(contrast.warnings)}
+                report["warnings"].extend(contrast.warnings)
+                if contrast.truncated:
+                    report["unverified"].append("slide_contrast_limit")
             broken = [i for i, words in enumerate(rendered, 1) if any("\ufffd" in text for text, _, _ in words)]
             if broken:
                 report["warnings"].append({"code": "replacement_characters", "pages": broken})

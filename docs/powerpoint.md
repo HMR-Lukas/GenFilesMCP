@@ -88,6 +88,34 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 9. **Präsentationen überarbeiten** – Änderungen an Folien und Objekten als Vorschau prüfen und nach Versionsabgleich in einer Kopie anwenden.
 10. **Layout korrigieren** – Textpositionen in der PDF prüfen und Korrekturen anhand eines zweiten Exports bewerten.
 
+## Phase 13 – Freie Foliengestaltung
+
+[Beispiel mit Prozess und Vertriebszahlen](../example/powerpoint/canvas.json)
+
+> Erstelle eine Präsentation mit zwei frei gestalteten Folien im Design luxury. Zeige auf der ersten drei gruppierte Prozessschritte mit verbundenen Pfeilen. Auf der zweiten soll links eine dunkle Fläche mit der Kennzahl +20 % liegen. Rechts steht ein editierbares Säulendiagramm mit 185 Paketen im Mai, 210 im Juni und 252 im Juli. Verwende kind canvas, prüfe das Layout und liefere PPTX und PDF.
+
+Verwende `kind: "canvas"` für einzelne Folien innerhalb einer normalen Präsentation. Gib unter `elements` 1 bis 60 Objekte mit eindeutiger `id` an. Die Angaben `x` und `y` messen den Abstand von links und oben. `w` und `h` geben Breite und Höhe an. Alle vier Werte sind Prozent der Folienbreite bzw. -höhe. Ein Abstand von 5 und eine Breite von 90 lassen links und rechts jeweils fünf Prozent frei.
+
+| Element | Verwendung |
+|---|---|
+| `title` | Zeigt den Folientitel an der gewählten Stelle. Ohne dieses Objekt ist der Titel nur der Folienname. |
+| `text` | Benötigt `text`. Schrift mit `font`, `size` in Punkt, `bold`, `color` und `align` festlegen. |
+| `rectangle`, `rounded`, `ellipse`, `diamond`, `chevron`, `arrow` | Editierbare Formen mit optionalem Text. `fill` und `stroke` als sechs Hexziffern ohne #, `stroke_pt` in Punkt. |
+| `image`, `table`, `chart` | Das gleichnamige Datenobjekt im Element angeben. Bildunterschriften als eigene Textobjekte setzen. Tabellen haben höchstens zehn Datenzeilen. |
+| `connector` | Statt Koordinaten die IDs zweier Formen oder Textfelder als `start` und `end` angeben. `path` unterstützt `straight`, `elbow`, `curve`. Mit `arrow: false` entfällt die Pfeilspitze. |
+
+Kleinere `layer` stehen weiter hinten. Bei gleicher Ebene gilt die Eingabereihenfolge. Mit demselben `group`-Namen und derselben Ebene bilden mindestens zwei Objekte eine gemeinsame PowerPoint-Gruppe an der Position ihres ersten Mitglieds in der Reihenfolge. Verbinder und beide Ziele gehören zur selben Gruppe oder bleiben alle ungruppiert.
+
+Die Fläche enthält höchstens sechs Bilder, Tabellen und Diagramme zusammen. Pro Präsentation gelten 1.000 freie Objekte und 100 freie Diagramme und Tabellen zusammen als Obergrenzen. Freie Folien werden nicht automatisch aufgeteilt. Bei Vorlagen nutzt der Generator `layout_name` oder ein Layout mit möglichst wenigen Platzhaltern. Platzhalter entfallen, Mastergrafiken bleiben. Für Logo, Fußzeile und Foliennummer Platz lassen.
+
+## Phase 14 – Visuelle Prüfung
+
+Mit `quality_check: true` untersucht der Dienst die gerenderten PDF-Seiten lokal. Er ordnet eindeutige Wörter ihren Textfeldern zu und vergleicht direkt gesetzte RGB-Schriftfarben mit dem dominierenden Hintergrund im Wortbereich. Bei einem Verhältnis unter 3 zu 1 meldet er `rendered_low_contrast` mit Folie, Objekt-ID und beiden Farben. `quality.visual.contrast_checked` zählt die geprüften Textobjekte. Bei uneindeutigen Farben, Verläufen, gedrehten Objekten, sehr kurzen oder mehrfach vorkommenden Wörtern kann die Prüfung entfallen. Sie bewertet weder die inhaltliche Aussage noch die Ästhetik einer Folie.
+
+Pro Präsentation sind bis zu drei weitere Exporte möglich. Zuerst wird das Layout geprüft, bei erfolgloser Verschiebung gegebenenfalls nur die Schriftgröße und anschließend der Kontrast. Jeder Schritt muss die Warnungen verringern, die geprüften Wörter erhalten und darf die Anzahl der Kontrastprüfungen nicht verringern. Schlägt ein späterer Export fehl, bleibt der letzte erfolgreich geprüfte Stand erhalten. Freie Objekte werden nicht automatisch verschoben. Textgröße und -farbe können sich ändern. Mit `repair_layout: false` bleibt die Gestaltung unverändert.
+
+`quality.layout_adjustment.attempts` zeigt die einzelnen Versuche. `changes` enthält die übernommenen Anpassungen. Bei bestehenden Dateien gelten die Vorschau- und Versionsregeln aus Phase 9.
+
 ## Phase 10 – Layout prüfen und korrigieren
 
 Bei `generate_powerpoint` aktiviert `quality_check: true` auch den Korrekturversuch. Für einen reinen Prüfbericht zusätzlich `repair_layout: false` setzen. Bei einer Vorlage müssen die geprüften Layouts und Bildrahmen weiterhin zur Vorlage passen.
@@ -189,7 +217,7 @@ Optionale Felder in `layout` sind `font_name`, `text_color`, `accent_color`, `ba
 
 ## Qualitätsprüfung
 
-Mit `quality_check: true` wird die [PDF-Prüfung](quality-checks.md) aktiviert. Bei vollständigem Vergleich melden `shape_outside_slide`, `possible_shape_overlap` und `possible_text_overflow` betroffene Folien und Objekt-IDs. Die Prüfung verwendet Begrenzungsrahmen und schätzt die Texthöhe aus Schriftgröße und Zeichenanzahl. Absichtliche Überlagerungen können Hinweise auslösen. Gruppen, gedrehte Elemente, einzelne Tabellenzellen und die tatsächlichen Schriftmetriken sind nicht abgedeckt. Die Vorschau vor der Weitergabe kontrollieren.
+Mit `quality_check: true` wird die [PDF-Prüfung](quality-checks.md) aktiviert. Bei vollständigem Vergleich melden `shape_outside_slide`, `possible_shape_overlap` und `possible_text_overflow` betroffene Folien und Objekt-IDs. Die Prüfung verwendet Begrenzungsrahmen und schätzt die Texthöhe aus Schriftgröße und Zeichenanzahl. Absichtliche Überlagerungen können Hinweise auslösen. Verschachtelte oder transformierte Gruppen, gedrehte Elemente, einzelne Tabellenzellen und die tatsächlichen Schriftmetriken sind nicht abgedeckt. Die Vorschau vor der Weitergabe kontrollieren.
 
 ## Phase 9 – Bestehende Präsentationen
 

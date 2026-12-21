@@ -1,0 +1,193 @@
+{
+  "file_name": "Hafenkaffee_Layout",
+  "output_format": "both",
+  "quality_check": true,
+  "layout": {
+    "preset": "luxury",
+    "footer": "Hafenkaffee   /   Juli 2026    ·    Beispieldaten",
+    "slide_numbers": true
+  },
+  "slides": [
+    {
+      "kind": "canvas",
+      "title": "Vom Lager bis zum Kunden",
+      "elements": [
+        {
+          "id": "title",
+          "type": "title",
+          "x": 6,
+          "y": 7,
+          "w": 86,
+          "h": 11
+        },
+        {
+          "id": "label",
+          "type": "text",
+          "x": 6,
+          "y": 20,
+          "w": 80,
+          "h": 7,
+          "text": "So bearbeiten wir eine Bestellung",
+          "size": 19
+        },
+        {
+          "id": "step0",
+          "type": "rounded",
+          "x": 6,
+          "y": 43,
+          "w": 25,
+          "h": 16,
+          "group": "flow",
+          "fill": "382A20",
+          "text": "Bestellung",
+          "bold": true
+        },
+        {
+          "id": "detail0",
+          "type": "text",
+          "x": 6,
+          "y": 63,
+          "w": 25,
+          "h": 11,
+          "text": "Zahlung prüfen",
+          "size": 16,
+          "align": "center"
+        },
+        {
+          "id": "step1",
+          "type": "rounded",
+          "x": 37,
+          "y": 43,
+          "w": 25,
+          "h": 16,
+          "group": "flow",
+          "fill": "815031",
+          "text": "Kommissionierung",
+          "bold": true
+        },
+        {
+          "id": "detail1",
+          "type": "text",
+          "x": 37,
+          "y": 63,
+          "w": 25,
+          "h": 11,
+          "text": "Sorten zusammenstellen",
+          "size": 16,
+          "align": "center"
+        },
+        {
+          "id": "step2",
+          "type": "rounded",
+          "x": 68,
+          "y": 43,
+          "w": 25,
+          "h": 16,
+          "group": "flow",
+          "fill": "382A20",
+          "text": "Versand",
+          "bold": true
+        },
+        {
+          "id": "detail2",
+          "type": "text",
+          "x": 68,
+          "y": 63,
+          "w": 25,
+          "h": 11,
+          "text": "Paket übergeben",
+          "size": 16,
+          "align": "center"
+        },
+        {
+          "type": "connector",
+          "id": "c0",
+          "start": "step0",
+          "end": "step1",
+          "group": "flow"
+        },
+        {
+          "type": "connector",
+          "id": "c1",
+          "start": "step1",
+          "end": "step2",
+          "group": "flow"
+        }
+      ]
+    },
+    {
+      "kind": "canvas",
+      "title": "Der Direktversand wächst",
+      "elements": [
+        {
+          "id": "title",
+          "type": "title",
+          "x": 6,
+          "y": 7,
+          "w": 86,
+          "h": 11
+        },
+        {
+          "id": "left",
+          "type": "rectangle",
+          "x": 6,
+          "y": 27,
+          "w": 32,
+          "h": 55,
+          "fill": "342920",
+          "layer": -1
+        },
+        {
+          "id": "kpi",
+          "type": "text",
+          "x": 9,
+          "y": 34,
+          "w": 26,
+          "h": 18,
+          "text": "+20 %",
+          "size": 48,
+          "color": "F2BB82",
+          "bold": true
+        },
+        {
+          "id": "note",
+          "type": "text",
+          "x": 9,
+          "y": 53,
+          "w": 25,
+          "h": 20,
+          "text": "252 Pakete im Juli, 42 mehr als im Juni.",
+          "size": 20,
+          "color": "FFFFFF"
+        },
+        {
+          "id": "plot",
+          "type": "chart",
+          "x": 43,
+          "y": 27,
+          "w": 51,
+          "h": 55,
+          "chart": {
+            "kind": "column",
+            "categories": [
+              "Mai",
+              "Juni",
+              "Juli"
+            ],
+            "series": [
+              {
+                "name": "Pakete",
+                "values": [
+                  185,
+                  210,
+                  252
+                ]
+              }
+            ],
+            "show_values": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -163,10 +163,29 @@ def _photo_sample(slide, skipped):
     return None
 
 
-def _rendered_warnings(deck, slide, number, page, warnings, skipped):
+def inspectable_shapes(slide):
+    """Include children of untransformed groups in the slide coordinate system."""
+    if len(slide.shapes) > 150:
+        return slide.shapes
+    shapes = list(slide.shapes)
+    for group in slide.shapes:
+        if not hasattr(group, "shapes") or len(shapes) + len(group.shapes) > 150:
+            continue
+        transforms = group._element.xpath("./p:grpSpPr/a:xfrm")
+        if not transforms or any(transforms[0].get(k) not in (None, "0", "false") for k in ("rot", "flipH", "flipV")):
+            continue
+        transform = transforms[0]
+        if all(transform.find(qn("a:" + tag)) is not None for tag in ("off", "chOff", "ext", "chExt")):
+            if all(transform.find(qn("a:" + a)).attrib == transform.find(qn("a:" + b)).attrib
+                   for a, b in (("off", "chOff"), ("ext", "chExt"))):
+                shapes.extend(group.shapes)
+    return shapes
+
+
+def _rendered_warnings(deck, slide, number, page, warnings, skipped, shapes):
     """Map unique rendered words back to their text boxes in slide coordinates."""
     width, height, words = page
-    if len(words) > 1500 or not width or not height or len(slide.shapes) > 150:
+    if len(words) > 1500 or not width or not height or len(shapes) > 150:
         skipped.append("slide_word_limit")
         return
     photo = _photo_sample(slide, skipped)
@@ -174,7 +193,7 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
     low_contrast = set()
     source_words = Counter()
     owners = {}
-    for shape in slide.shapes:
+    for shape in shapes:
         if not shape.has_text_frame or shape.rotation:
             continue
         bounds = (shape.left, shape.top, shape.width, shape.height)
@@ -191,7 +210,7 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
     counts = Counter(t for t, *_ in words)
     sx, sy = deck.slide_width / width, deck.slide_height / height
     centers = [(_labels(text), (x+right)*sx/2, (y+bottom)*sy/2) for text, x, y, right, bottom in words]
-    for shape in slide.shapes:
+    for shape in shapes:
         if shape.has_table or shape.has_chart:
             _check_data(shape, number, centers, warnings, skipped)
     overflow, overlap = set(), set()
@@ -230,12 +249,15 @@ def _rendered_warnings(deck, slide, number, page, warnings, skipped):
         skipped.append("slide_overlap_limit")
 
 
-def check_slides(source, warnings, skipped, slide_boxes=None):
+def check_slides(source, warnings, skipped, slide_boxes=None, contrast=None):
     deck = Presentation(source)
     limit = len(warnings) + 60
     for number, slide in enumerate(deck.slides, 1):
+        shapes = inspectable_shapes(slide)
         if slide_boxes and len(slide_boxes) == len(deck.slides):
-            _rendered_warnings(deck, slide, number, slide_boxes[number-1], warnings, skipped)
+            _rendered_warnings(deck, slide, number, slide_boxes[number-1], warnings, skipped, shapes)
+            if contrast is not None and len(shapes) <= 150:
+                contrast.collect(number, shapes, slide_boxes[number-1])
         blips = slide._element.xpath("./p:cSld/p:bg/p:bgPr/a:blipFill/a:blip")
         for blip in blips:
             try:
@@ -247,7 +269,7 @@ def check_slides(source, warnings, skipped, slide_boxes=None):
             except (ValueError, KeyError, OSError, AttributeError):
                 skipped.append("background_dimensions_unavailable")
         boxes = []
-        for index, shape in enumerate(slide.shapes):
+        for index, shape in enumerate(shapes):
             if len(warnings) >= limit or index >= 150:
                 skipped.append("slide_geometry_limit")
                 return

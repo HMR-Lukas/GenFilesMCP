@@ -26,6 +26,8 @@ Upload the [original summary](word/review/summary.docx) and try the [review prom
 
 ## Excel and PowerPoint
 
+The [free layout example](powerpoint/canvas.json) combines editable grouped shapes, connectors and a chart. Coordinates are percentages of slide width and height.
+
 The [interactive agenda](powerpoint/agenda.json) links to three section slides automatically. Open the slide show and click a number or heading on slide 2.
 
 For the [template report](powerpoint/template-report.json), upload a trusted PPTX or POTX, replace `UPLOAD_ID` with its file ID from `chat_context` and call `generate_powerpoint`. Inspect the template first to review the available sample designs.

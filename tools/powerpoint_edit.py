@@ -46,7 +46,7 @@ class AddSlide(BaseModel, extra="forbid"):
     def stable_sources(self):
         if self.content.auto_agenda or any(i.target_slide for i in self.content.items):
             raise ValueError("Linked agendas require the full slide list in generate_powerpoint.")
-        for img in (self.content.image, self.content.background_image, *self.content.images):
+        for img in (self.content.image, self.content.background_image, *self.content.images, *self.content.canvas_images()):
             if img and (img.search or img.prompt):
                 raise ValueError("Use an existing image for edit previews.")
         return self

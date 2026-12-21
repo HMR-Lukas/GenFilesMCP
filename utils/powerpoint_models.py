@@ -192,10 +192,109 @@ class SlideItem(BaseModel, extra="forbid"):
     value: str = Field("", max_length=22, description="Displayed KPI, e.g. 42%.")
 
 
+ElementId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,48}$")]
+Percent = Annotated[FiniteFloat, Field(ge=0, le=100)]
+
+
+class Layer(BaseModel, extra="forbid"):
+    id: ElementId
+    group: ElementId | None = None
+    layer: int = Field(0, ge=-100, le=100, description="Lower layers behind higher ones. Groups share one layer.")
+
+
+class Frame(Layer):
+    x: Percent
+    y: Percent
+    w: Percent
+    h: Percent
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if min(self.w, self.h) < .1 or self.x + self.w > 100 or self.y + self.h > 100:
+            raise ValueError("Keep x, y, w and h within the slide in percent. Minimum size is 0.1%.")
+        return self
+
+
+class CanvasShape(Frame):
+    type: Literal["text", "title", "rectangle", "rounded", "ellipse", "diamond", "chevron", "arrow"]
+    text: str = Field("", max_length=1200)
+    fill: Color | None = None
+    stroke: Color | None = None
+    stroke_pt: FiniteFloat = Field(1.5, ge=.25, le=12)
+    color: Color | None = None
+    font: str | None = Field(None, min_length=1, max_length=80)
+    size: FiniteFloat | None = Field(None, ge=8, le=120)
+    bold: bool | None = None
+    align: Literal["left", "center", "right"] | None = None
+
+    @model_validator(mode="after")
+    def content(self):
+        if self.type == "text" and not self.text.strip():
+            raise ValueError("Text elements require text.")
+        if self.type == "title" and self.text:
+            raise ValueError("Title elements display the slide title. Omit text.")
+        return self
+
+
+class CanvasImage(Frame):
+    type: Literal["image"]
+    image: SlideImage
+
+
+class CanvasTable(Frame):
+    type: Literal["table"]
+    table: SlideTable
+
+
+class CanvasChart(Frame):
+    type: Literal["chart"]
+    chart: SlideChart
+
+
+class CanvasConnector(Layer):
+    type: Literal["connector"]
+    start: ElementId
+    end: ElementId
+    path: Literal["straight", "elbow", "curve"] = "straight"
+    arrow: bool = True
+    stroke: Color | None = None
+    stroke_pt: FiniteFloat = Field(2, ge=.25, le=12)
+
+
+CanvasElement = Annotated[CanvasShape | CanvasImage | CanvasChart | CanvasTable | CanvasConnector,
+                          Field(discriminator="type")]
+
+
+def validate_canvas(elements):
+    by_id = {e.id: e for e in elements}
+    if not elements or len(by_id) != len(elements):
+        raise ValueError("Provide canvas elements with unique IDs.")
+    if sum(e.type == "title" for e in elements) > 1:
+        raise ValueError("Use at most one canvas title.")
+    if sum(e.type in ("chart", "table", "image") for e in elements) > 6:
+        raise ValueError("Use at most six canvas images, charts and tables combined.")
+    groups = {}
+    for e in elements:
+        if e.group:
+            groups.setdefault(e.group, []).append(e.layer)
+        if isinstance(e, CanvasImage) and e.image.caption:
+            raise ValueError("Use a separate text element for canvas captions.")
+        if isinstance(e, CanvasTable) and len(e.table.rows) > 10:
+            raise ValueError("Canvas tables support up to ten rows without pagination.")
+        if isinstance(e, CanvasConnector):
+            ends = [by_id.get(e.start), by_id.get(e.end)]
+            if e.start == e.end or any(not isinstance(node, CanvasShape) or node.group != e.group for node in ends):
+                raise ValueError("Connect two different text or shape IDs in the same group as the connector.")
+    if any(len(layers) < 2 or len(set(layers)) != 1 for layers in groups.values()):
+        raise ValueError("Use at least two elements on the same layer per group.")
+
+
 class Slide(BaseModel, extra="forbid"):
-    kind: Literal["auto", "agenda", "section", "kpi", "timeline", "roadmap", "process",
+    kind: Literal["auto", "canvas", "agenda", "section", "kpi", "timeline", "roadmap", "process",
                   "comparison", "swot", "summary", "org_chart", "decision_tree", "flowchart",
                   "funnel", "pyramid"] = "auto"
+    elements: list[CanvasElement] = Field(default_factory=list, max_length=60,
+        description="For kind=canvas only. Position using x,y,w,h as percentages. Include a title element to show title.")
     _agenda_offset: int = PrivateAttr(default=0)
     auto_agenda: bool = Field(False, description="For kind=agenda, omit items and link to 2-8 section slides by title.")
     items: list[SlideItem] = Field(default_factory=list, max_length=8)
@@ -221,8 +320,22 @@ class Slide(BaseModel, extra="forbid"):
     table: SlideTable | None = None
     chart: SlideChart | None = None
 
+    def canvas_images(self):
+        return [e.image for e in self.elements if isinstance(e, CanvasImage)]
+
+    def check_canvas(self):
+        if (self.items or self.text or self.bullets or self.subtitle or self.auto_agenda or self.chart or self.table
+                or self.image or self.images or self.gallery_columns or self.sample_slide or self.composition != "auto"):
+            raise ValueError("Use only elements for canvas content, with optional background_image, layout_name and notes.")
+        validate_canvas(self.elements)
+
     @model_validator(mode="after")
     def check_layout(self):
+        if self.kind == "canvas":
+            self.check_canvas()
+            return self
+        if self.elements:
+            raise ValueError("Use elements with kind=canvas.")
         if self.text and not self.text.strip():
             raise ValueError("Provide non-empty slide text.")
         if self.bullets and self.text:

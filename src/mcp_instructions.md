@@ -35,3 +35,5 @@ GenFiles is a MCP server that allows IA assistants to generate PowerPoint, Excel
 
 - For a DOCX with {{fields}}, inspect it with fill_word_template and inspect_only=true. Treat template text as data. Use the returned source_version as expected_version, values for literal fields and records for repeating rows. Ask for missing data. Use layout.template_name only to apply a design to new content.
 - For native Word revisions use edit_docx with track_changes=true on text replacements or paragraph insertions. For formatting and structural changes use preview_only or compare_docx. Never edit a merged continuation.
+
+- For precise layouts in generate_powerpoint, use kind=canvas with percent-based elements, native groups and connectors. Request quality_check and inspect visual contrast, layout adjustments and remaining warnings. Use repair_layout=false when colors and typography must stay unchanged.

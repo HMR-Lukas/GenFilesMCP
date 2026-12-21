@@ -1,4 +1,4 @@
-"""Try one bounded layout correction and retain only a verified improvement."""
+"""Try bounded layout corrections and retain only a verified improvement."""
 from collections import Counter, defaultdict
 from io import BytesIO
 import json
@@ -8,13 +8,17 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from pptx import Presentation
 from pptx.shapes.picture import Picture
 from pptx.util import Pt
+from pptx.dml.color import RGBColor
 
-from utils.powerpoint_quality import compare_template, _estimated_height
+from utils.powerpoint_contrast import text_ink
+from utils.powerpoint_design import legible
+from utils.powerpoint_quality import compare_template, _estimated_height, inspectable_shapes
 
 
 OVERFLOW = {"possible_text_overflow", "rendered_text_overflow"}
 OVERLAP = {"possible_shape_overlap", "rendered_text_overlap"}
-FIXABLE = OVERFLOW | OVERLAP | {"shape_outside_slide", "picture_aspect_ratio"}
+CONTRAST = "rendered_low_contrast"
+FIXABLE = OVERFLOW | OVERLAP | {CONTRAST, "shape_outside_slide", "picture_aspect_ratio"}
 
 
 def _box(shape):
@@ -84,12 +88,15 @@ def _shrink(shape):
     return None
 
 
-def candidate_copy(source, warnings, expected=()):
+def candidate_copy(source, warnings, expected=(), *, limit=30):
+    colors = {}
     targets = defaultdict(lambda: defaultdict(set))
     for warning in warnings:
         code = warning["code"]
         if code not in FIXABLE:
             continue
+        if code == CONTRAST:
+            colors[warning["slide"], warning["shape_id"]] = warning
         ids = targets[warning["slide"]]
         ids[warning["shape_id"]].add(code)
         if code in OVERLAP:
@@ -104,11 +111,13 @@ def candidate_copy(source, warnings, expected=()):
         slide = deck.slides[number - 1]
         if len(slide.shapes) > 150:
             continue
-        shapes = [s for s in slide.shapes if None not in _box(s)]
+        shapes = [s for s in inspectable_shapes(slide) if None not in _box(s)]
+        grouped = {s.shape_id for s in shapes} - {s.shape_id for s in slide.shapes}
+        connected = set(slide._element.xpath(".//a:stCxn/@id | .//a:endCxn/@id"))
         # Try pictures first, so neighboring labels can stay in their original positions.
         for shape in sorted(shapes, key=lambda s: not isinstance(s, Picture)):
             sid = shape.shape_id
-            if sid not in issues or shape.rotation or len(actions) >= 30:
+            if sid not in issues or shape.rotation or len(actions) >= limit:
                 continue
             picture = isinstance(shape, Picture)
             text = shape.has_text_frame and shape.text.strip()
@@ -116,11 +125,21 @@ def candidate_copy(source, warnings, expected=()):
                 continue
             codes = issues[sid]
             action = {"slide": number, "shape_id": sid}
+            if CONTRAST in codes:
+                warning = colors[number, sid]
+                if text_ink(shape) == warning["foreground"]:
+                    ink = legible(warning["foreground"], warning["background"])
+                    for paragraph in shape.text_frame.paragraphs:
+                        paragraph.font.color.rgb = RGBColor.from_string(ink)
+                    action.update(from_color=warning["foreground"], to_color=ink)
             if text and codes & OVERFLOW:
                 sizes = _shrink(shape)
                 if sizes:
                     action["font"] = sizes
-            if not shape.is_placeholder and codes - OVERFLOW:
+            # A canvas may intentionally overlay text, images and native connectors.
+            movable = (not shape.is_placeholder and sid not in grouped and str(sid) not in connected
+                       and not shape.name.startswith("GenFiles canvas "))
+            if movable and codes - OVERFLOW - {CONTRAST}:
                 region = (0, 0, deck.slide_width, deck.slide_height)
                 if expected and picture and sid in expected[number-1].pictures:
                     region = expected[number-1].pictures[sid][0]
@@ -129,7 +148,7 @@ def candidate_copy(source, warnings, expected=()):
                 if _place(shape, region, obstacles, "picture_aspect_ratio" in codes):
                     action["from_pt"] = [round(v / Pt(1), 2) for v in before]
                     action["to_pt"] = [round(v / Pt(1), 2) for v in _box(shape)]
-            if "font" in action or "to_pt" in action:
+            if "font" in action or "to_pt" in action or "to_color" in action:
                 actions.append(action)
                 changed[original[slide.part]] = slide.part.blob
     if not actions:
@@ -158,6 +177,8 @@ def improved(before, after, baseline_words, trial_words):
             return False
         if any(s.startswith(("slide_", "page_limit")) for s in report["unverified"]):
             return False
+    if after.get("visual", {}).get("contrast_checked", 0) < before.get("visual", {}).get("contrast_checked", 0):
+        return False
     if set(after["unverified"]) - set(before["unverified"]):
         return False
     if any(old - new for old, new in zip(baseline_words, trial_words)):
@@ -168,34 +189,59 @@ def improved(before, after, baseline_words, trial_words):
 
 
 def verified_copy(source, checked, owner, words, expected=()):
+    """Re-render each stage and only advance from a strictly better verified copy."""
     from utils.office_export import convert_to_pdf, inspect_pdf
-    _, report, _ = checked
-    if not any(w["code"] in FIXABLE for w in report.get("warnings", [])):
+    _, initial, _ = checked
+    if any(s.startswith(("slide_", "page_limit")) for s in initial.get("unverified", [])):
         return source, checked
-    decision = {"applied": False, "reason": "no_safe_change"}
-    report["layout_adjustment"] = decision
+    if not any(w["code"] in FIXABLE for w in initial.get("warnings", [])):
+        return source, checked
+    best, review = source, checked
+    accepted, attempts = [], []
+    reason = "no_safe_change"
     try:
-        trial = candidate_copy(source, report["warnings"], expected)
-        if trial is None:
-            return source, checked
-        candidate, actions = trial
-        if expected:
-            deck = Presentation(source)
-            check = compare_template(candidate, (deck.slide_width, deck.slide_height), expected)
-            if check["warnings"]:
-                decision["reason"] = "template_constraint"
-                return source, checked
-        pdf = convert_to_pdf(candidate, "pptx", owner)
-        trial_words = []
-        new, preview = inspect_pdf(pdf, candidate, "pptx", page_content=trial_words)
-        if not improved(report, new, words, trial_words):
-            decision["reason"] = "no_verified_improvement"
-            return source, checked
-        new["layout_adjustment"] = {"applied": True, "changes": actions, "before": report["warnings"]}
-        candidate.seek(0)
-        return candidate, (pdf, new, preview)
+        # Correct geometry before measuring the ink against the final background.
+        # If moving objects regresses the layout, retry just the font adjustments.
+        for stage, codes in (("layout", FIXABLE - {CONTRAST}), ("font", OVERFLOW), ("contrast", {CONTRAST})):
+            report = review[1]
+            if len(accepted) >= 30 or (stage == "font" and accepted):
+                continue
+            targets = [w for w in report["warnings"] if w["code"] in codes]
+            if not targets or (stage == "font" and not any(w["code"] in OVERLAP for w in report["warnings"])):
+                continue
+            trial = candidate_copy(best, targets, expected, limit=30 - len(accepted))
+            if trial is None:
+                continue
+            candidate, actions = trial
+            attempt = {"stage": stage, "applied": False, "warnings_before": len(report["warnings"])}
+            attempts.append(attempt)
+            if expected:
+                deck = Presentation(best)
+                check = compare_template(candidate, (deck.slide_width, deck.slide_height), expected)
+                if check["warnings"]:
+                    reason = attempt["reason"] = "template_constraint"
+                    continue
+            pdf = convert_to_pdf(candidate, "pptx", owner)
+            trial_words = []
+            new, preview = inspect_pdf(pdf, candidate, "pptx", page_content=trial_words)
+            attempt["warnings_after"] = len(new["warnings"])
+            if not improved(report, new, words, trial_words):
+                reason = attempt["reason"] = "no_verified_improvement"
+                continue
+            attempt["applied"] = True
+            accepted.extend(actions)
+            best, review, words = candidate, (pdf, new, preview), trial_words
     except Exception:
-        decision["reason"] = "verification_failed"
-        return source, checked
+        reason = "verification_failed"
+        if attempts and not attempts[-1]["applied"]:
+            attempts[-1]["reason"] = reason
     finally:
         source.seek(0)
+        best.seek(0)
+    decision = {"applied": bool(accepted), "attempts": attempts}
+    if accepted:
+        decision.update(changes=accepted, before=initial["warnings"])
+    else:
+        decision["reason"] = reason
+    review[1]["layout_adjustment"] = decision
+    return best, review

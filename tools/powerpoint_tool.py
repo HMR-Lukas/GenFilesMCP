@@ -25,6 +25,7 @@ from utils.powerpoint_images import add_background, add_picture, background_stre
 from utils.powerpoint_template import choose_layout, template_slide
 from utils.powerpoint_samples import choose_sample, sample_text
 from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
+from utils.powerpoint_canvas import canvas_slide, draw_canvas
 from utils.powerpoint_sections import add_section_content
 from utils.file_limits import MAX_DOWNLOAD, check_image
 from utils.office_export import publish_office
@@ -281,6 +282,10 @@ def _load_image(spec, request, url):
 def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
                         output_format="original", quality_check=False, layout=None, repair_layout=True):
     layout = layout or PowerPointLayout(preset="classic")
+    if sum(len(s.elements) for s in slides) > 1000:
+        return dumps({"error": "Use up to 1000 canvas elements per presentation."})
+    if sum(e.type in ("chart", "table") for s in slides for e in s.elements) > 100:
+        return dumps({"error": "Use up to 100 canvas charts and tables per presentation."})
     brand, logo = load_brand(layout.brand_name, request, url)
     style = layout.resolved(brand)
     if style.uses_template:
@@ -327,7 +332,7 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
         return (image.id, image.url, image.search, image.prompt, getattr(image, "icon", None),
                 getattr(image, "icon_color", None), image is style.logo and style.photo_style != "original")
 
-    all_media = [img for s in slides for img in (s.background_image, s.image, *s.images) if img]
+    all_media = [img for s in slides for img in (s.background_image, s.image, *s.images, *s.canvas_images()) if img]
     if len({im.prompt for im in all_media if im.prompt}) > 4 or len({im.search for im in all_media if im.search}) > 12:
         raise ValueError("Use at most four distinct generation prompts and twelve photo searches per request.")
 
@@ -384,7 +389,10 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
     start_index = len(deck.slides)
     for number, spec in enumerate(slides, len(deck.slides) + 1):
         layout = None
-        if style.uses_template or not style.adaptive:
+        canvas = spec.kind == "canvas"
+        if canvas:
+            previous = None
+        elif style.uses_template or not style.adaptive:
             if spec.composition != "auto" or (spec.items and spec.chart):
                 raise ValueError("Custom compositions and KPI dashboards require adaptive layout without a template.")
         else:
@@ -401,7 +409,12 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
         cover = not (spec.text or spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
         slots = []
         sample = None
-        if style.uses_template:
+        if canvas:
+            cover = False
+            slide = canvas_slide(deck, spec, style)
+            if style.uses_template and quality_check:
+                expected.append(TemplateExpectation(template_signature(slide.slide_layout), spec.layout_name))
+        elif style.uses_template:
             chosen = choose_layout(deck, spec, cover)
             sample = choose_sample(deck, spec, cover, style, chosen)
             if sample:
@@ -478,7 +491,7 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
                 tone = bg.tone
                 text = "102D40"
                 if tone == "auto":
-                    if not style.uses_template:
+                    if not style.uses_template and not canvas:
                         text = (page_style.background_color or "FFFFFF") if cover else (style.text_color or "102D40")
                     tone = "original" if style.uses_template else "dark" if luminance(text) > .35 else "light"
                 foreground = text if bg.tone == "auto" and not style.uses_template else None
@@ -491,18 +504,24 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
                         raise ValueError("Images and prepared backgrounds exceed 32 MiB.")
                     backgrounds[key] = prepared
                 add_background(slide, backgrounds[key])
-            for i, image in enumerate(images):
-                role = f"picture {i + 1}"
-                slot = slots[i] if slots else None
-                picture = add_picture(slide, image, load(image), regions[i], slot, bool(spec.images), style, focus(image))
+            def place_image(image, area, slot=None):
+                picture = add_picture(slide, image, load(image), area, slot, bool(spec.images), style, focus(image))
                 if image.icon:
                     attach_svg(slide, picture, vectors[key_for(image)])
                     if not image.alt_text:
                         picture._element.nvPicPr.cNvPr.set("descr", image.icon)
+                return picture
+
+            if canvas:
+                role = "canvas"
+                draw_canvas(slide, spec, dimensions, style, place_image)
+            for i, image in enumerate(images):
+                role = f"picture {i + 1}"
+                picture = place_image(image, regions[i], slots[i] if slots else None)
                 if expected:
                     expected[-1].pictures[picture.shape_id] = (regions[i], picture.is_placeholder)
             refs = []
-            for item in (spec.background_image, *images):
+            for item in (spec.background_image, *images, *spec.canvas_images()):
                 if not item:
                     continue
                 credit = credits.get(key_for(item), "")
