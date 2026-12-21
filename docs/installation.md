@@ -6,26 +6,34 @@ Use Docker Compose with Streamable HTTP for individual Open WebUI accounts. This
 
 GenFiles needs a private network shared with Open WebUI. The supplied [Compose file](../docker-compose.yml) uses `http://open-webui:8080` for `OWUI_URL` and does not publish a host port.
 
-### Deployment without source mounts
+### Environment settings
 
-From the repository root, run `docker compose up -d` to pull `ghcr.io/hmr-lukas/genfilesmcp:latest`. For private packages, sign in with `docker login ghcr.io` first.
+The defaults work without an environment file. To customize them, copy [`.env.example`](../.env.example) to `.env` in the repository root. Keep the file private. Compose reads it automatically. After an edit, run `up -d` again with the same Compose files so the service picks up the changes.
 
-Use the same Compose project as Open WebUI or join both services to the same external network. For separate projects, create the network once with `docker network create genfiles`. Add the following to the GenFiles Compose configuration and attach the Open WebUI service to that network too.
-
-```yaml
-networks:
-  default:
-    external: true
-    name: genfiles
+```sh
+cp .env.example .env
 ```
 
-If Open WebUI uses a different service name or internal port, adjust `OWUI_URL` in the Compose service. Keep the `design-library` volume when updating. It stores personal assets. Shared designs are mounted read-only from `./designs` or `GENFILES_DESIGN_DIR`.
+In PowerShell use `Copy-Item .env.example .env`. Skip the copy if you already have an `.env` file. Set `OWUI_URL` to the internal Open WebUI address without a trailing slash. If you change `PORT`, update the connection URL in Open WebUI as well.
+
+### Deployment without source mounts
+
+By default, Compose manages the project network. For separate projects, attach both services to the same existing network. Set these two entries in `.env`, replacing `genfiles` with that network's name.
+
+```dotenv
+GENFILES_NETWORK=genfiles
+GENFILES_NETWORK_EXTERNAL=true
+```
+
+From the repository root, run `docker compose up -d --wait` to pull `ghcr.io/hmr-lukas/genfilesmcp:latest` and wait for the internal port to accept connections. Set `GENFILES_IMAGE` to pin another published tag or digest. For private packages, sign in with `docker login ghcr.io` first.
+
+Keep the `design-library` volume when updating. It stores personal assets. Shared designs are mounted read-only from `./designs` or `GENFILES_DESIGN_DIR`.
 
 The published image changes when a maintainer runs **Actions → Publish Docker image**. For the latest source changes, use the development build below.
 
 ### Local development
 
-The [development override](../compose.dev.yaml) builds the checked-out source and mounts the code and tests read-only. It uses the external network `genfiles-dev`.
+The [development override](../compose.dev.yaml) builds the checked-out source and mounts the code and tests read-only. It always uses an external network, defaulting to `genfiles-dev`. If you set `GENFILES_NETWORK`, substitute that name in the commands below.
 
 Create the network and attach the existing Open WebUI container once, skipping any step already completed. Replace `open-webui` with the actual container name if needed and ensure it has the network alias used in `OWUI_URL`.
 
@@ -63,7 +71,7 @@ Open WebUI substitutes the current chat ID. Attach a file in a saved chat and as
 
 ## Configuration
 
-Set these values in the Compose service environment. See the [design library](design-library.md) and [PowerPoint media settings](powerpoint.md#images-and-icons) for additional options.
+Configure the following options in `.env`. Compose fixes `MCP_TRANSPORT` to HTTP and keeps PDF processing offline. See the [design library](design-library.md) and [PowerPoint media settings](powerpoint.md#images-and-icons) for additional options.
 
 | Variable | Purpose |
 | --- | --- |

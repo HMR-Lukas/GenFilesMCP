@@ -11,6 +11,8 @@ wheels/
 *.ipynb
 # env vars
 *.env
+.env.*
+!.env.example
 # local folders
 /documentos_test/*
 /Pruebas/*

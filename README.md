@@ -11,7 +11,7 @@ Create, review and edit Office files from Open WebUI. GenFiles returns editable 
 
 ## Quick start
 
-1. Connect Open WebUI and GenFiles to a shared Docker network. Set `OWUI_URL` in [docker-compose.yml](docker-compose.yml) if Open WebUI uses a different address.
+1. Connect Open WebUI and GenFiles to a shared Docker network. Copy [`.env.example`](.env.example) to `.env` and adjust `OWUI_URL` and network settings if needed.
 2. Run `docker compose up -d` for the published image, or [build the checked-out source](docs/installation.md#local-development).
 3. In Open WebUI, add `http://genfiles-mcp:8016/mcp` as a Streamable HTTP connection with **Session Token** authentication. Enable native tool calling for the model.
 

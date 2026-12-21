@@ -9,9 +9,8 @@ services:
       - ./tools:/app/tools:ro
       - ./utils:/app/utils:ro
       - ./tests:/app/tests:ro
-    command: ["/app/.venv/bin/python", "server.py"]
 
 networks:
   default:
     external: true
-    name: genfiles-dev
+    name: ${GENFILES_NETWORK:-genfiles-dev}

@@ -1,16 +1,16 @@
 services:
   genfiles-mcp:
-    image: ghcr.io/hmr-lukas/genfilesmcp:latest
+    image: ${GENFILES_IMAGE:-ghcr.io/hmr-lukas/genfilesmcp:latest}
     pull_policy: always
     container_name: gen_files_mcp
+    restart: unless-stopped
+    init: true
     read_only: true
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     mem_limit: 1536m
     cpus: 2.0
-    # Reap orphaned LibreOffice helpers after repeated PDF conversions.
-    init: true
     pids_limit: 192
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=512m,mode=1777
@@ -18,16 +18,34 @@ services:
       - ${GENFILES_DESIGN_DIR:-./designs}:/app/designs:ro
       - design-library:/home/app/.genfiles
     environment:
-      - DESIGN_QUOTA_MIB=${DESIGN_QUOTA_MIB:-128}
-      - GENFILES_PHOTO_PROVIDER=${GENFILES_PHOTO_PROVIDER:-off}
-      - GENFILES_PEXELS_KEY=${GENFILES_PEXELS_KEY:-}
-      - GENFILES_IMAGE_MODEL=${GENFILES_IMAGE_MODEL:-}
-      - GENFILES_IMAGE_API_KEY=${GENFILES_IMAGE_API_KEY:-}
-      - ENABLE_CREATE_KNOWLEDGE=false    # true/false
-      - KNOWLEDGE_COLLECTION_NAME=My Generated Files  # base name for generated files knowledge collections
-      - OWUI_URL=http://open-webui:8080  # default name and port for OWUI with docker: http://open-webui:8080
-      - PORT=8016
-      - REVIEWER_AI_ASSISTANT_NAME=GenFilesMCP  # this is the name that will appear in the Open WebUI interface when the model calls the tool, you can change it to whatever you want
+      # Streamable HTTP uses the active Open WebUI session.
+      MCP_TRANSPORT: streamable-http
+      OWUI_URL: "${OWUI_URL:-http://open-webui:8080}"
+      PORT: "${PORT:-8016}"
+      ENABLE_CREATE_KNOWLEDGE: "${ENABLE_CREATE_KNOWLEDGE:-false}"
+      KNOWLEDGE_COLLECTION_NAME: "${KNOWLEDGE_COLLECTION_NAME:-My Generated Files}"
+      REVIEWER_AI_ASSISTANT_NAME: "${REVIEWER_AI_ASSISTANT_NAME:-GenFilesMCP}"
+      DESIGN_QUOTA_MIB: "${DESIGN_QUOTA_MIB:-128}"
+      GENFILES_OFFLINE_PDF: "1"
+      GENFILES_PHOTO_PROVIDER: "${GENFILES_PHOTO_PROVIDER:-off}"
+      GENFILES_PEXELS_KEY: "${GENFILES_PEXELS_KEY:-}"
+      GENFILES_IMAGE_MODEL: "${GENFILES_IMAGE_MODEL:-}"
+      GENFILES_IMAGE_API_KEY: "${GENFILES_IMAGE_API_KEY:-}"
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "import os, socket; socket.create_connection(('127.0.0.1', int(os.environ['PORT'])), timeout=3).close()"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
 
 volumes:
   design-library:
+
+networks:
+  default:
+    name: ${GENFILES_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    external: ${GENFILES_NETWORK_EXTERNAL:-false}

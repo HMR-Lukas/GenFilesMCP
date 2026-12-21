@@ -2,6 +2,7 @@ designs/
 .git/
 .venv/
 .env
+.env.*
 output/
 **/__pycache__/
 build/
