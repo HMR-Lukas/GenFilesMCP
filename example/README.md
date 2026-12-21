@@ -26,6 +26,8 @@ Upload the [original summary](word/review/summary.docx) and try the [review prom
 
 ## Excel and PowerPoint
 
+For the [template report](powerpoint/template-report.json), upload a trusted PPTX or POTX, replace `UPLOAD_ID` with its file ID from `chat_context` and call `generate_powerpoint`. Inspect the template first to review the available sample designs.
+
 Use the [infographic sales report](powerpoint/infographics.json) with `generate_powerpoint` to try editable organization charts, flowcharts, decision trees, sales funnels, pyramids and native charts with embedded data.
 
 The [mountain photography request](powerpoint/media.json) uses public HTTPS photos, offline SVG icons, masks, gradients and credits. It requires internet access for the photos. No provider key is needed.

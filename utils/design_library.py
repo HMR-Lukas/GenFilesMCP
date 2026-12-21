@@ -246,7 +246,7 @@ def load_powerpoint_template(layout, request, url):
         if path.stat().st_size > LIMIT:
             raise ValueError("Template exceeds 16 MiB.")
         data = path.read_bytes()
-    return open_template(data)
+    return open_template(data, analyze=layout.template_mode != "master")
 
 
 def load_design(options, request, url):
@@ -300,7 +300,7 @@ def _fetch(url, *, headers=None, params=None, limit=LIMIT):
 
 def _validate_template(data, suffix):
     if suffix in POWERPOINT:
-        open_template(data)
+        open_template(data, analyze=False)
         return
     if suffix == ".json":
         _settings(data)

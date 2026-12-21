@@ -93,7 +93,7 @@ def _continuation(spec, i, count, **changes):
     return spec.model_copy(update={**changes, "title": title, "notes": spec.notes if i == 1 else ""})
 
 
-def paginate(slides, style):
+def paginate(slides, style, deck=None):
     """Plan continuations before rendering. Edit operations never change slide count."""
     result = []
     for spec in slides:
@@ -105,7 +105,12 @@ def paginate(slides, style):
         else:
             parts = [{}]
         if spec.table:
-            parts = _table_parts(spec, parts)
+            sample = None
+            if deck is not None and style.uses_template and getattr(deck, "_samples", None):
+                from utils.powerpoint_template import choose_layout
+                from utils.powerpoint_samples import choose_sample
+                sample = choose_sample(deck, spec, False, style, choose_layout(deck, spec, False))
+            parts = _table_parts(spec, parts, sample)
         for i, part in enumerate(parts, 1):
             result.append(_continuation(spec, i, len(parts), **part))
         if len(result) > 100:
@@ -113,13 +118,21 @@ def paginate(slides, style):
     return result
 
 
-def _table_parts(spec, parts):
+def _table_parts(spec, parts, sample=None):
     table = spec.table
     weights, alignments = _columns(table)
     width = Inches(7.5 if spec.bullets or spec.text else 11.93)
+    available = Inches(5.2)
+    if sample:
+        from utils.powerpoint_samples import visual_frame
+        frame = visual_frame(sample, spec, bool(spec.text or spec.bullets))
+        if frame:
+            width, available = frame[2:]
+        if not table.column_weights and len(sample.column_weights) == len(table.headers):
+            weights = sample.column_weights
     header = _row_height(table.headers, weights, width)
     heights = [_row_height(row, weights, width) for row in table.rows]
-    groups = _groups(table.rows, heights, Inches(5.2) - header, table.rows_per_slide)
+    groups = _groups(table.rows, heights, available - header, table.rows_per_slide)
     tables = [table.model_copy(update={"rows": rows, "column_weights": weights, "column_alignments": alignments})
               for rows in groups]
     if len(parts) == 1:
@@ -133,7 +146,7 @@ def contrast(color):
     return RGBColor.from_string(legible("FFFFFF", str(color), "102D40"))
 
 
-def add_table(slide, spec, bounds, style):
+def add_table(slide, spec, bounds, style, sample=None):
     rows = [spec.headers, *spec.rows]
     x, y, w, h = bounds
     weights, alignments = _columns(spec)
@@ -149,7 +162,8 @@ def add_table(slide, spec, bounds, style):
         column.width = stop - edge
         edge = stop
     header = RGBColor.from_string(spec.header_color or style.accent_color or "102D40")
-    paper = RGBColor.from_string(style.background_color or "FFFFFF")
+    row_fill = sample.colors.get("row") if sample else None
+    paper = RGBColor.from_string(style.background_color or row_fill or "FFFFFF")
     ink = RGBColor.from_string(style.text_color or "102D40")
     stripe = RGBColor.from_string(spec.stripe_color) if spec.stripe_color else RGBColor(
         *(round(.93*a + .07*b) for a, b in zip(paper, header)))
@@ -157,9 +171,11 @@ def add_table(slide, spec, bounds, style):
     for i, row in enumerate(rows):
         table.rows[i].height = int(heights[i] * scale)
         fill = header if i == 0 else paper if i % 2 else stripe
+        key = "header" if not i else "row" if i % 2 else "stripe"
+        hint = sample.fonts.get(key, {}) if sample else {}
         for j, value in enumerate(row):
             cell = table.cell(i, j)
-            own_color = (not style.uses_template or (not i and (spec.header_color or style.accent_color))
+            own_color = (not style.uses_template or (i and row_fill) or (not i and (spec.header_color or style.accent_color))
                          or (i and not i % 2 and spec.stripe_color))
             if own_color:
                 cell.fill.solid()
@@ -180,13 +196,17 @@ def add_table(slide, spec, bounds, style):
             cell.text_frame.word_wrap = True
             for p in cell.text_frame.paragraphs:
                 p.alignment = PP_ALIGN[alignments[j].upper()]
-                p.font.size = Pt(16)
-                p.font.bold = not i
-                font = style.heading_font if not i and style.heading_font else style.font_name
+                p.font.size = Pt(hint.get("size_pt", 16))
+                p.font.bold = hint.get("bold", not i)
+                font = style.heading_font if not i and style.heading_font else style.font_name or hint.get("font")
                 if font:
                     p.font.name = font
                 if own_color:
-                    p.font.color.rgb = contrast(fill) if not i or (spec.stripe_color and not i % 2) else ink
+                    preferred = style.text_color if i and style.text_color else hint.get("color")
+                    if preferred:
+                        p.font.color.rgb = RGBColor.from_string(legible(preferred, str(fill), str(ink)))
+                    else:
+                        p.font.color.rgb = contrast(fill) if not i or (spec.stripe_color and not i % 2) else ink
 
 
 def style_chart(chart, spec, style):
@@ -272,10 +292,18 @@ def style_chart(chart, spec, style):
                             point.data_label.font.size = Pt(16)
 
 
-def add_chart(slide, spec, bounds, style):
+def add_chart(slide, spec, bounds, style, sample=None):
     data = CategoryChartData()
     data.categories = spec.categories
     for series in spec.series:
         data.add_series(series.name, series.values)
     chart = slide.shapes.add_chart(KINDS[spec.kind], *bounds, data).chart
     style_chart(chart, spec, style)
+    if sample:
+        if "axis" in sample.colors:
+            chart.font.color.rgb = RGBColor.from_string(style.text_color or sample.colors["axis"])
+        if "grid" in sample.colors and spec.kind not in ("pie", "doughnut"):
+            chart.value_axis.has_major_gridlines = True
+            grid = chart.value_axis.major_gridlines.format.line
+            grid.width = Pt(.65)
+            grid.color.rgb = RGBColor.from_string(sample.colors["grid"])

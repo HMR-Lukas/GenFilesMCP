@@ -23,6 +23,7 @@ from utils.powerpoint_design import legible, write_theme, luminance
 from utils.powerpoint_data import add_chart, add_table, paginate
 from utils.powerpoint_images import add_background, add_picture, background_stream, gallery_cells
 from utils.powerpoint_template import choose_layout, template_slide
+from utils.powerpoint_samples import choose_sample, sample_text
 from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
 from utils.powerpoint_sections import add_section_content
 from utils.file_limits import MAX_DOWNLOAD, check_image
@@ -83,7 +84,7 @@ def _style_slide(slide, spec, cover, style):
               35 if len(spec.title) < 48 else 28, ink, style.heading_font or style.font_name, True)
 
 
-def _footer(slide, style, number, width, height):
+def _footer(slide, style, number, width, height, sample=None):
     if not (style.footer or style.slide_numbers):
         return
     left = width * 5 // 100
@@ -104,6 +105,7 @@ def _footer(slide, style, number, width, height):
         para.font.name = style.font_name or "Calibri"
         para.font.size = Pt(16)
         para.font.color.rgb = RGBColor.from_string(style.text_color or "102D40")
+        sample_text(shape, "number" if align == PP_ALIGN.RIGHT else "footer", sample, style)
         if align == PP_ALIGN.RIGHT:
             field = OxmlElement("a:fld")
             field.set("id", "{" + str(uuid4()).upper() + "}")
@@ -284,13 +286,15 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
     if style.uses_template:
         deck = load_powerpoint_template(style, request, url)
     else:
+        if any(s.sample_slide for s in slides):
+            raise ValueError("sample_slide requires a template.")
         if any(s.layout_name for s in slides):
             raise ValueError("layout_name requires a template.")
         deck = Presentation()
         deck.slide_width = Inches(13.333)
         write_theme(deck, style)
     try:
-        expected = append_slides(deck, paginate(slides, style), style, request, url, quality_check, logo)
+        expected = append_slides(deck, paginate(slides, style, deck), style, request, url, quality_check, logo)
     except ValueError as exc:
         return dumps({"error": str(exc)})
     buffer = BytesIO()
@@ -394,12 +398,17 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
             previous = layout = plan(spec, previous, ratio)
         cover = not (spec.text or spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
         slots = []
+        sample = None
         if style.uses_template:
             chosen = choose_layout(deck, spec, cover)
+            sample = choose_sample(deck, spec, cover, style, chosen)
+            if sample:
+                chosen = sample.layout
             fallbacks = []
             if quality_check:
-                expected.append(TemplateExpectation(template_signature(chosen), spec.layout_name, fallbacks))
-            slide, regions, slots = template_slide(deck, spec, cover, style, chosen, fallbacks)
+                expected.append(TemplateExpectation(template_signature(chosen), spec.layout_name, fallbacks,
+                                                    sample_number=sample.number if sample else None))
+            slide, regions, slots = template_slide(deck, spec, cover, style, chosen, fallbacks, sample)
             bounds = regions[0]
             if style.background_color:
                 slide.background.fill.solid()
@@ -420,20 +429,43 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
                 regions = [bounds]
         if spec.items:
             start = len(slide.shapes)
-            add_section_content(slide, spec, regions, style, layout.name if layout else None)
+            section_style = style
+            if sample:
+                title_hint = sample.fonts.get("title", {})
+                body_hint = sample.fonts.get("body", {})
+                section_style = style.model_copy(update={
+                    "heading_font": style.heading_font or style.font_name or title_hint.get("font"),
+                    "font_name": style.font_name or body_hint.get("font"),
+                    "text_color": style.text_color or body_hint.get("color"),
+                    "accent_color": style.accent_color or title_hint.get("color"),
+                    "background_color": style.background_color or sample.colors.get("background")})
+            add_section_content(slide, spec, regions, section_style, layout.name if layout else None)
             if expected:
                 expected[-1].regions = regions
                 expected[-1].content_ids = {s.shape_id for i, s in enumerate(slide.shapes) if i >= start}
         if spec.notes:
             slide.notes_slide.notes_text_frame.text = spec.notes
         if spec.table:
-            add_table(slide, spec.table, bounds, style)
+            table = spec.table
+            if sample:
+                table = table.model_copy(update={
+                    "header_color": table.header_color or style.accent_color or sample.colors.get("header"),
+                    "stripe_color": table.stripe_color or sample.colors.get("stripe")})
+            add_table(slide, table, bounds, style, sample)
         if spec.chart:
-            add_chart(slide, spec.chart, bounds, style)
+            chart_style = style
+            if sample and sample.colors.get("chart") and not (style.chart_colors or style.accent_color):
+                chart_style = style.model_copy(update={"chart_colors": sample.colors["chart"]})
+            add_chart(slide, spec.chart, bounds, chart_style, sample)
         w, h = deck.slide_width, deck.slide_height
         if not cover:
-            _footer(slide, style, number, w, h)
+            footer_style = style
+            if sample and "number" in sample.frames and "slide_numbers" not in style.model_fields_set:
+                footer_style = style.model_copy(update={"slide_numbers": True})
+            _footer(slide, footer_style, number, w, h, sample)
         logo_bounds = (w * 84 // 100, h * 93 // 100, w * 13 // 100, h // 18)
+        if sample and sample.logos:
+            logo_bounds = sample.logos[0][0]
         images = [spec.image] if spec.image else spec.images
         if spec.images and len(regions) == 1:
             regions = list(gallery_cells(bounds, len(images), spec.gallery_columns))

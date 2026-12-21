@@ -33,6 +33,7 @@ class TemplateExpectation:
     regions: list[tuple] = field(default_factory=list)
     content_ids: set[int] = field(default_factory=set)
     pictures: dict[int, tuple] = field(default_factory=dict)
+    sample_number: int | None = None
 
 
 def _inside(shape, region):
@@ -71,7 +72,8 @@ def compare_template(source, dimensions, expected):
                     picture = actual.get(shape_id)
                     if (picture is None or picture.is_placeholder != placeholder or not _inside(picture, area)):
                         warnings.append({"code": "template_picture_bounds", "slide": number, "shape_id": shape_id})
-        return {"status": "review" if warnings else "matched", "layouts": layouts, "warnings": warnings}
+        return {"status": "review" if warnings else "matched", "layouts": layouts, "warnings": warnings,
+                "sample_slides": [ref.sample_number for ref in expected]}
     finally:
         source.seek(0)
 

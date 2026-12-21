@@ -11,6 +11,7 @@ from pptx.opc.constants import CONTENT_TYPE as CT
 from pptx.util import Pt
 
 from utils.file_limits import check_office
+from utils.powerpoint_samples import analyze_samples, decorate, sample_text, visual_frame
 
 
 def _xml(data):
@@ -52,7 +53,7 @@ def _clean_part(name, data):
     return etree.tostring(root, encoding="UTF-8", xml_declaration=True)
 
 
-def open_template(data):
+def open_template(data, *, analyze=True):
     source = BytesIO(data)
     check_office(source, "pptx")
     normalized = BytesIO()
@@ -67,6 +68,9 @@ def open_template(data):
             raise ValueError("Template requires a slide master with layouts and a page size.")
         if len(deck.slides):
             raise ValueError("Cannot separate sample slides from this template.")
+        if analyze:
+            with ZipFile(source) as original:
+                analyze_samples(original, deck, _xml)
         return deck
     except ValueError:
         raise
@@ -107,18 +111,22 @@ def choose_layout(deck, spec, cover):
     return max(layouts, key=score)
 
 
-def template_slide(deck, spec, cover, style, layout, fallbacks):
+def template_slide(deck, spec, cover, style, layout, fallbacks, sample=None):
     """Keep inherited formatting and fit generated content to the selected placeholder."""
     slide = deck.slides.add_slide(layout)
+    decorate(slide, sample, style, spec)
+    frames = sample.frames if sample else {}
     width, height = deck.slide_width, deck.slide_height
 
     def find(types):
         return next((p for p in slide.placeholders if p.placeholder_format.type in types), None)
 
-    def write(shape, text, top, size, title=False):
+    def write(shape, text, top, size, role):
+        title = role == "title"
         fallback = shape is None
         if fallback:
-            fallbacks.append("title" if title else "subtitle")
+            if role not in frames:
+                fallbacks.append(role)
             shape = slide.shapes.add_textbox(width // 20, int(height * top), width * 9 // 10, height // 5)
             shape.text_frame.word_wrap = True
         shape.text = text
@@ -131,14 +139,15 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
             color = style.accent_color if title and style.accent_color else style.text_color
             if color:
                 p.font.color.rgb = RGBColor.from_string(color.upper())
+        sample_text(shape, role, sample, style, move=role != "body")
         return shape
 
-    write(find(TITLES), spec.title, 0.30 if cover else 0.04, 30, True)
+    write(find(TITLES), spec.title, 0.30 if cover else 0.04, 30, "title")
     if spec.subtitle:
         subtitle = find({PH.SUBTITLE})
         if subtitle is None and spec.kind == "section":
             subtitle = find({PH.BODY})
-        write(subtitle, spec.subtitle, 0.55, 20)
+        write(subtitle, spec.subtitle, 0.55, 20, "subtitle")
     bodies = [p for p in slide.placeholders if p.placeholder_format.type in BODIES]
     body = bodies[0] if bodies else None
     media = find({PH.PICTURE}) if spec.image else None
@@ -147,6 +156,7 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
     if spec.chart:
         media = find({PH.CHART})
     paired = bool((spec.image or spec.table or spec.chart) and (spec.bullets or spec.text))
+    visual = visual_frame(sample, spec, paired)
     if paired and media is None and len(bodies) > 1:
         body, media = sorted(bodies[:2], key=lambda shape: shape.left or 0, reverse=spec.visual_side == "left")
 
@@ -160,9 +170,15 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
     if not usable(media):
         media = None
     bounds = (width // 20, height // 4, width * 9 // 10, height * 2 // 3)
-    if usable(body):
+    if "body" in frames and (not paired or visual) and not spec.images:
+        bounds = frames["body"]
+        if usable(body):
+            body.left, body.top, body.width, body.height = bounds
+        else:
+            body = None
+    elif usable(body):
         bounds = body.left, body.top, body.width, body.height
-    elif not cover and (spec.bullets or spec.text or not usable(media)):
+    elif not cover and not visual and (spec.bullets or spec.text or not usable(media)):
         fallbacks.append("content")
         body = None
     x, y, w, h = bounds
@@ -171,14 +187,22 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
             body = slide.shapes.add_textbox(*bounds)
             body.text_frame.word_wrap = True
             media = None
-        write(body, spec.text or "\n".join(spec.bullets), 0.25, 20)
+        write(body, spec.text or "\n".join(spec.bullets), 0.25, 20, "body")
+        if spec.bullets and not body.is_placeholder:
+            for para in body.text_frame.paragraphs:
+                props = para._p.get_or_add_pPr()
+                props.set("marL", str(Pt(22)))
+                props.set("indent", str(-Pt(18)))
+                bullet = OxmlElement("a:buChar")
+                bullet.set("char", "\u2022")
+                props.insert_element_before(bullet, "a:defRPr", "a:extLst")
         if spec.text:
             for para in body.text_frame.paragraphs:
                 props = para._p.get_or_add_pPr()
                 props.set("marL", "0")
                 props.set("indent", "0")
                 props.insert_element_before(OxmlElement("a:buNone"), "a:defRPr", "a:extLst")
-        if paired and media is None:
+        if paired and media is None and not visual:
             body.width = w * (48 if spec.image else 35) // 100
             media_width = w * 96 // 100 - body.width
             if spec.visual_side == "left":
@@ -186,7 +210,10 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
                 bounds = x, y, media_width, h
             else:
                 bounds = x + w - media_width, y, media_width, h
-    if usable(media):
+    if visual:
+        bounds = visual
+        media = None
+    elif usable(media):
         bounds = media.left, media.top, media.width, media.height
     regions = [bounds]
     slots = []
@@ -200,6 +227,10 @@ def template_slide(deck, spec, cover, style, layout, fallbacks):
             fallbacks.append("gallery")
         elif len(bodies) == len(spec.images) and all(usable(p) for p in bodies):
             regions = [(p.left, p.top, p.width, p.height) for p in bodies]
+    if spec.images and sample and len(sample.gallery) == len(spec.images) and not spec.gallery_columns:
+        slots = []
+        regions = sample.gallery
+        fallbacks[:] = [f for f in fallbacks if f not in ("gallery", "content")]
     if spec.kind == "comparison" and len(bodies) >= 2 and all(usable(p) for p in bodies[:2]):
         regions = [(p.left, p.top, p.width, p.height) for p in bodies[:2]]
     # Unused placeholders otherwise show editing prompts over charts and images.

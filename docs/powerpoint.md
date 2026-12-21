@@ -114,9 +114,23 @@ Eine [Beispielanfrage mit zehn Folien](../src/powerpoint_examples/phase7.json) z
 | SWOT | `swot` | Vier Felder mit den gewünschten Beschriftungen für Stärken, Schwächen, Chancen und Risiken |
 | Management Summary | `summary` | 1 bis 5 Kernaussagen |
 
+### Gestaltung aus einer Beispielpräsentation übernehmen
+
+> Prüfe die angehängte Präsentation mit inspect_powerpoint_template. Erstelle im selben Erscheinungsbild einen neuen Bericht mit vier Folien zum Vertrieb im Juli. Verwende neue Beispieldaten, eine Titelfolie, eine Kernaussage, ein Säulendiagramm und eine Tabelle. Übernimm die Platzierung, Farben, Schriften und das Logo der Musterfolien. Verwende als Fußzeile „Vertrieb im Juli“. Gib PPTX und PDF aus und prüfe das Ergebnis.
+
+Die [Beispielanfrage](../example/powerpoint/template-report.json) erwartet bei `template_file_id` die ID der hochgeladenen Vorlage. Alternativ lässt sich eine gespeicherte PPTX oder POTX über `template_name` wählen.
+
+1. `inspect_powerpoint_template` meldet unter `design.masters` die Schriften und Farben der Designs. `design.samples` enthält für jede erkannte Folie Nummer, Typ, Layout, Textformatierung, Farben und Positionen. `frames_cm` beschreibt jeweils den Abstand von links und oben sowie Breite und Höhe. Es werden höchstens die ersten 100 Folien mit jeweils 150 Elementen betrachtet. Ausgeblendete und nicht lesbare Muster erscheinen unter `skipped`.
+2. Im Standardmodus `layout.template_mode: "auto"` wählt der Generator passende Muster nach Inhalt und Häufigkeit des Aufbaus. Mit `sample_slide: 3` direkt auf einer neuen Folie lässt sich gezielt Muster 3 wählen. Eine zusätzliche Angabe von `layout_name` muss dazu passen. Ohne passendes Muster stehen die normalen Vorlagenlayouts zur Verfügung.
+3. `layout.template_mode: "master"` verwendet ausschließlich Master und Layouts. Das eignet sich auch für Präsentationen mit vertraulichen Bildern. Nur vertrauenswürdige Vorlagen verwenden und das Ergebnis vor dem Weitergeben prüfen.
+
+Der Generator übernimmt direkt gesetzte RGB-Farben, Schriftarten und Größen, einfache rechteckige Zierflächen, Positionen freier Textfelder, Bilder und Galerien sowie passende Tabellenbreiten und Diagrammfarben. Kleine PNG- und JPEG-Bilder am Rand gelten bei Wiederholung an derselben Stelle oder bei einer Benennung als Logo als Gestaltungselement. Ein eigenes Logo hat Vorrang. Bilder aus dem Inhaltsbereich ersetzt du durch neue Bilder. Eingebettete Hintergrundfotos lassen sich ausdrücklich mit `layout.sample_backgrounds: true` übernehmen.
+
+Texte, Notizen und Daten aus den Musterfolien entfallen. Gib die gewünschte Fußzeile neu an. Erkennt der Generator auf dem gewählten Muster ein Feld für die Foliennummer, setzt er die aktuelle Nummer ein. Mit `slide_numbers: false` bleibt sie aus. Bei Tabellen haben eigene `column_weights` Vorrang. Gruppierte Objekte, komplexe Freiformen, Animationen und Effekte rekonstruiert der Generator nicht aus Musterfolien. Für die Weiterbearbeitung einer vorhandenen Folie eignet sich `edit_powerpoint`.
+
 ### Abgleich mit der Vorlage
 
-Bei `generate_powerpoint` mit Vorlage und `quality_check: true` enthält `quality.template` die tatsächlich verwendeten Layoutnamen in Folienreihenfolge, Warnungen und den Status `matched` oder `review`. Der Generator öffnet die fertige Datei erneut und prüft Seitenformat, Folienanzahl, Layout, Master und zugehöriges Design. Für strukturierte Einträge prüft er zusätzlich, ob die Formen innerhalb der gewählten Inhaltsflächen liegen.
+Bei `generate_powerpoint` mit Vorlage und `quality_check: true` enthält `quality.template` die tatsächlich verwendeten Layoutnamen und unter `sample_slides` die Musternummern in Folienreihenfolge (`null` für reine Layouts), Warnungen und den Status `matched` oder `review`. Der Generator öffnet die fertige Datei erneut und prüft Seitenformat, Folienanzahl, Layout, Master und zugehöriges Design. Für strukturierte Einträge prüft er zusätzlich, ob die Formen innerhalb der gewählten Inhaltsflächen liegen.
 
 Bei `template_placeholder_fallback` fehlte ein passender Platzhalter. Die Folie kann ein automatisch gesetztes Textfeld oder eine Ersatzfläche enthalten. Mit `inspect_powerpoint_template` ein passenderes Layout auswählen. Für einen Vergleich eignen sich zwei Inhaltsplatzhalter. Ein expliziter `layout_name` hat Vorrang vor der automatischen Auswahl.
 
@@ -153,7 +167,7 @@ Für die dauerhafte Nutzung in weiteren Chats auf ausdrücklichen Wunsch `save_d
 }
 ```
 
-Die Ausgabe übernimmt Master, Layoutgrafiken, Format und Design. Musterfolien und ihre Notizen entfallen. Liegt das Design ausschließlich in frei platzierten Objekten auf Musterfolien, bleiben diese nur bei einer Bearbeitung mit `edit_powerpoint` erhalten. Nur vertrauenswürdige Vorlagen ohne Makros, ActiveX, OLE oder extern verknüpfte Medien verwenden. Die Vorlage kann eigene Schriften erfordern.
+Die Ausgabe übernimmt Master, Layoutgrafiken, Format und Design. Musterfolien und ihre Notizen entfallen. Im Automatikmodus können auch frei platzierte Elemente die Gestaltung bestimmen. Nur vertrauenswürdige Vorlagen ohne Makros, ActiveX, OLE oder extern verknüpfte Medien verwenden. Die Vorlage kann eigene Schriften erfordern.
 
 Optionale Felder in `layout` sind `font_name`, `text_color`, `accent_color`, `background_color` (Farben mit sechs Hexziffern ohne #) und `logo` mit Bild-ID oder URL. Das Logo erscheint unten rechts auf jeder Folie. Bei eigenen Fußzeilen die Vorschau auf Überschneidungen prüfen.
 

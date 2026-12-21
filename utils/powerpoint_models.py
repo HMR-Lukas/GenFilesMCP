@@ -71,6 +71,8 @@ class PowerPointLayout(BaseModel, extra="forbid"):
     adaptive: bool = Field(True, description="Choose a composition for each slide. Templates keep their own layout.")
     footer: str = Field("", max_length=80)
     slide_numbers: bool = False
+    template_mode: Literal["auto", "master"] = Field("auto", description="Use sample design hints or only master and layouts.")
+    sample_backgrounds: bool = Field(False, description="Reuse embedded sample background photos only when requested.")
     template_name: str | None = Field(None, min_length=1, max_length=100)
     template_file_id: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+$")
     template_url: str | None = Field(None, pattern=r"^https://", max_length=4096)
@@ -200,6 +202,7 @@ class Slide(BaseModel, extra="forbid"):
         "brief", "bento", "kpi", "big_number", "dashboard", "timeline", "process", "steps",
         "roadmap", "comparison", "before_after", "swot"
     ] = Field("auto", description="Optional composition override for compatible content without a template.")
+    sample_slide: int | None = Field(None, ge=1, le=100, description="Reference design by one-based slide number from inspect_powerpoint_template.")
     layout_name: str | None = Field(None, min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
     text: str = Field("", max_length=1200, description="Plain paragraphs instead of bullets. May accompany one image, chart or table.")
