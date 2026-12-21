@@ -26,6 +26,8 @@ Upload the [original summary](word/review/summary.docx) and try the [review prom
 
 ## Excel and PowerPoint
 
+The [decision story](powerpoint/story.json) uses a German eight-minute brief with seven slides, speaker notes and a final decision. For an outline first, pass its story object and slide_count=7 to plan_powerpoint_story.
+
 The [free layout example](powerpoint/canvas.json) combines editable grouped shapes, connectors and a chart. Coordinates are percentages of slide width and height.
 
 The [interactive agenda](powerpoint/agenda.json) links to three section slides automatically. Open the slide show and click a number or heading on slide 2.

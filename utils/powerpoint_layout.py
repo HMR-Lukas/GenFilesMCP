@@ -110,7 +110,7 @@ def choices(s, ratio=None):
     return names
 
 
-def plan(s, previous=None, ratio=None):
+def plan(s, previous=None, ratio=None, *, role=None, history=()):
     names = choices(s, ratio)
     value = s.text or "\n".join(s.bullets)
     side = s.visual_side
@@ -126,6 +126,15 @@ def plan(s, previous=None, ratio=None):
         if s.composition not in names:
             raise ValueError(f"Choose a compatible composition for '{s.title}': {', '.join(names)}.")
         names = [s.composition]
+    elif role:
+        preferences = {
+            "opening": ("hero", "statement"), "problem": ("statement", "editorial"),
+            "evidence": ("data_story", "dashboard", "columns"), "context": ("editorial", "prose"),
+            "recommendation": ("statement", "brief"), "decision": ("brief", "statement"),
+            "ask": ("statement", "hero"), "next_steps": ("steps", "brief"),
+            "recap": ("brief", "statement"), "practice": ("steps", "list_columns"),
+        }.get(role, ())
+        names.sort(key=lambda name: (name in history[-1:], name not in preferences, name in history[-3:]))
     elif previous and names[0] == previous.name and len(names) > 1:
         names = names[1:] + names[:1]
     for name in names:

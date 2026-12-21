@@ -26,6 +26,7 @@ from utils.powerpoint_template import choose_layout, template_slide
 from utils.powerpoint_samples import choose_sample, sample_text
 from utils.powerpoint_quality import TemplateExpectation, compare_template, template_signature
 from utils.powerpoint_canvas import canvas_slide, draw_canvas
+from utils.powerpoint_story import apply_story, prepare_story, record_layout
 from utils.powerpoint_sections import add_section_content
 from utils.file_limits import MAX_DOWNLOAD, check_image
 from utils.office_export import publish_office
@@ -280,7 +281,7 @@ def _load_image(spec, request, url):
 
 
 def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowledge_name,
-                        output_format="original", quality_check=False, layout=None, repair_layout=True):
+                        output_format="original", quality_check=False, layout=None, repair_layout=True, story=None):
     layout = layout or PowerPointLayout(preset="classic")
     if sum(len(s.elements) for s in slides) > 1000:
         return dumps({"error": "Use up to 1000 canvas elements per presentation."})
@@ -299,13 +300,22 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
         deck.slide_width = Inches(13.333)
         write_theme(deck, style)
     try:
-        expected = append_slides(deck, paginate(slides, style, deck), style, request, url, quality_check, logo)
+        if story:
+            slides = prepare_story(slides, story)
+        elif any(s.takeaway or s.story_role for s in slides):
+            raise ValueError("Use takeaway and story_role with story or set title directly.")
+        origins = []
+        pages = paginate(slides, style, deck, origins=origins)
+        narrative = apply_story(pages, origins, story) if story else None
+        expected = append_slides(deck, pages, style, request, url, quality_check, logo, narrative)
     except ValueError as exc:
         return dumps({"error": str(exc)})
     buffer = BytesIO()
     deck.save(buffer)
     buffer.seek(0)
     options = {}
+    if quality_check and narrative:
+        options["story_report"] = narrative
     if quality_check and repair_layout:
         options["pptx_repair"] = expected
     if expected:
@@ -315,7 +325,7 @@ def generate_powerpoint(slides, file_name, request, url, enable_knowledge, knowl
                           output_format, quality_check, **options)
 
 
-def append_slides(deck, slides, style, request, url, quality_check=False, brand_logo=None):
+def append_slides(deck, slides, style, request, url, quality_check=False, brand_logo=None, narrative=None):
     cache, backgrounds, focal, vectors, credits = {}, {}, {}, {}, {}
     sources = {}
     total = 0
@@ -385,6 +395,7 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
     dimensions = deck.slide_width, deck.slide_height
     expected = []
     previous = None
+    history = []
     links = []
     start_index = len(deck.slides)
     for number, spec in enumerate(slides, len(deck.slides) + 1):
@@ -405,7 +416,13 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
                 except (ValueError, OSError, SyntaxError) as error:
                     reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
                     raise ValueError(f"Slide {number} image (picture 1): {reason}") from None
-            previous = layout = plan(spec, previous, ratio)
+            if narrative:
+                role = narrative["slides"][number-1]["role"]
+                layout = plan(spec, previous, ratio, role=role, history=history)
+                history.append(layout.name)
+                previous = layout
+            else:
+                previous = layout = plan(spec, previous, ratio)
         cover = not (spec.text or spec.bullets or spec.image or spec.images or spec.table or spec.chart or spec.items)
         slots = []
         sample = None
@@ -442,6 +459,9 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
                 if spec.bullets or spec.text:
                     bounds = _body(slide, spec, style) or bounds
                 regions = [bounds]
+        if narrative:
+            name = "canvas" if canvas else layout.name if layout else slide.slide_layout.name
+            record_layout(narrative, number-1, name)
         if spec.items:
             start = len(slide.shapes)
             section_style = style

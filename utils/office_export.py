@@ -98,7 +98,7 @@ def _convert(source, extension, user_id, target="pdf"):
 
 def publish_office(source, extension, filename, request, url, enable_knowledge, knowledge_name,
                    output_format="original", quality_check=False, *, checked=None, optimize_excel=False,
-                   template_check=None, pptx_repair=None, word_repair=None):
+                   template_check=None, pptx_repair=None, word_repair=None, story_report=None):
     """Keep the original single-file response and return both links on dual export."""
     token = _get_bearer_token(request)
     user_id = current_owner.get() or get_user_id(url, token)
@@ -152,6 +152,10 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
         except Exception as exc:
             logger.warning("Excel layout check failed (%s)", type(exc).__name__)
             results["quality"]["unverified"].append("layout_adjustment_failed")
+    if story_report and quality_check:
+        results["quality"]["story"] = story_report
+        if story_report["warnings"] and results["quality"]["status"] == "no_issues_detected":
+            results["quality"]["status"] = "review"
     for kind in formats[output_format]:
         try:
             data = source

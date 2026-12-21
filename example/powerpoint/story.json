@@ -1,0 +1,106 @@
+{
+  "file_name": "Hafenkaffee_Entscheidung",
+  "story": {
+    "arc": "decision",
+    "audience": "Geschäftsführung der Rösterei",
+    "goal": "Freigabe für einen vierwöchigen Versandtest mit einer Kostenobergrenze von 800 €",
+    "duration_minutes": 8,
+    "language": "de"
+  },
+  "layout": {
+    "preset": "luxury",
+    "footer": "Hafenkaffee   /   Entscheidungsvorlage    ·    Fiktive Beispieldaten",
+    "slide_numbers": true
+  },
+  "quality_check": true,
+  "output_format": "both",
+  "slides": [
+    {
+      "title": "Ein zweiter Versandtag für Hafenkaffee?",
+      "subtitle": "Entscheidung über einen vierwöchigen Test",
+      "notes": "Wir verschicken bisher nur freitags. Heute entscheiden wir, ob wir zusätzlich den Dienstag ausprobieren. Für den Test brauchen wir höchstens 800 Euro."
+    },
+    {
+      "title": "Die Wartezeit",
+      "takeaway": "Wer samstags bestellt, wartet bis Freitag",
+      "text": "Zwischen Bestellung und Versand liegen im ungünstigsten Fall sechs Tage."
+    },
+    {
+      "title": "Absatz",
+      "takeaway": "Im Juli haben wir 42 Pakete mehr verschickt als im Juni",
+      "chart": {
+        "kind": "column",
+        "categories": [
+          "Mai",
+          "Juni",
+          "Juli"
+        ],
+        "series": [
+          {
+            "name": "Pakete",
+            "values": [
+              185,
+              210,
+              252
+            ]
+          }
+        ],
+        "show_values": true
+      },
+      "text": "Wir haben 20 % mehr Pakete verschickt als im Vormonat.",
+      "notes": "Im Mai haben wir 185 Pakete verschickt, im Juni 210 und im Juli 252. Das sind 42 zusätzliche Pakete in einem Monat. Ob ein zweiter Versandtag die Wartezeit verkürzt, müssen wir messen."
+    },
+    {
+      "kind": "comparison",
+      "title": "Ein zusätzlicher Dienstag verkürzt die längste Wartezeit",
+      "items": [
+        {
+          "label": "Nur freitags",
+          "text": "Bis zu sechs Tage Wartezeit. Das Team packt alle Bestellungen an einem Tag."
+        },
+        {
+          "label": "Dienstags und freitags",
+          "text": "Bis zu drei Tage Wartezeit. Das Team bereitet jede Woche zwei Abholungen vor."
+        }
+      ]
+    },
+    {
+      "kind": "summary",
+      "title": "Zwei Grenzen schützen den laufenden Betrieb",
+      "items": [
+        {
+          "label": "Kosten",
+          "text": "Die Versandleitung prüft wöchentlich das verbleibende Budget."
+        },
+        {
+          "label": "Personal",
+          "text": "Die zweite Abholung entfällt, wenn dafür Überstunden nötig wären."
+        }
+      ]
+    },
+    {
+      "title": "Empfehlung",
+      "takeaway": "Wir testen den Dienstag für vier Wochen",
+      "text": "Die Versandleitung erfasst für jedes Paket die Wartezeit und die zusätzlichen Kosten."
+    },
+    {
+      "kind": "summary",
+      "title": "Geben wir bis zu 800 € für den Test frei?",
+      "items": [
+        {
+          "label": "Heute",
+          "text": "Die Geschäftsführung entscheidet über das Budget."
+        },
+        {
+          "label": "Ab nächster Woche",
+          "text": "Die Versandleitung organisiert die Abholungen."
+        },
+        {
+          "label": "Nach vier Wochen",
+          "text": "Wir vergleichen Wartezeiten und Kosten mit dem bisherigen Versand."
+        }
+      ],
+      "notes": "Bitte entscheiden Sie heute über die Freigabe von bis zu 800 Euro. Der Test endet nach vier Wochen. Erst dann entscheiden wir anhand der Ergebnisse, ob der Dienstag dauerhaft bleibt."
+    }
+  ]
+}

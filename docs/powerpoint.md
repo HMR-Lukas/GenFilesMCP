@@ -88,6 +88,47 @@ Jede Phase endet nach Prüfung mit einem eigenen Commit. Bestehende Anfragen mit
 9. **Präsentationen überarbeiten** – Änderungen an Folien und Objekten als Vorschau prüfen und nach Versionsabgleich in einer Kopie anwenden.
 10. **Layout korrigieren** – Textpositionen in der PDF prüfen und Korrekturen anhand eines zweiten Exports bewerten.
 
+## Phase 12 – Dramaturgie und Referentennotizen
+
+[Beispiel für eine achtminütige Entscheidungsvorlage](../example/powerpoint/story.json)
+
+> Plane mit plan_powerpoint_story eine achtminütige Entscheidungsvorlage für die Geschäftsführung einer Rösterei. Ziel ist die Freigabe von 800 € für einen vierwöchigen Test mit einem zweiten Versandtag. Erstelle sieben Folien mit klaren Aussagen, einem editierbaren Diagramm und einem Vergleich der Optionen. Nutze ausdrücklich fiktive Beispieldaten. Schreibe natürliche Referentennotizen mit Übergängen. Prüfe Redezeit und Layout und liefere PPTX und PDF.
+
+### Vom Vortrag zum Foliensatz
+
+1. `plan_powerpoint_story` erstellt lokal eine Gliederung mit Leitfragen, Inhaltsvorschlägen und Zeitfenstern. Der Aufruf erzeugt keine Datei. `slide_count` zählt 2 bis 100 Vortragsfolien einschließlich Einstieg und Schluss. Eine zusätzliche Agenda und Abschnittstrenner können bei der Erstellung ergänzt werden.
+2. Das Modell formuliert die Aussagen anhand der bereitgestellten Fakten. Es übergibt das zurückgegebene `story`-Objekt zusammen mit den fertigen `slides` an `generate_powerpoint`. Auch ohne vorherigen Plan lässt sich `story` direkt angeben.
+3. Der Generator behält die Eingabereihenfolge bei. Er verteilt die Redezeit nach der Aufteilung langer Inhalte neu. Folien mit Bildquellen am Ende sind vom Zeitbudget ausgenommen. Es gibt keinen automatischen Folienwechsel.
+
+```json
+{
+  "slide_count": 7,
+  "story": {
+    "arc": "decision",
+    "audience": "Geschäftsführung der Rösterei",
+    "goal": "Freigabe für einen vierwöchigen Versandtest",
+    "duration_minutes": 8,
+    "language": "de"
+  }
+}
+```
+
+| Ablauf | Leitgedanke |
+|---|---|
+| `decision` | Problem belegen, Alternativen und Risiken abwägen, konkrete Entscheidung erbitten |
+| `pitch` | Bedarf zeigen, Lösung erklären, Nutzen belegen und um eine Zusage bitten |
+| `briefing` | Ausgangslage, Entwicklung, Auswirkungen und nächste Schritte erläutern |
+| `training` | Prinzip erklären, Beispiel zeigen, üben und das Gelernte zusammenfassen |
+
+`audience` und `goal` sind erforderlich. Standardwerte sind `briefing`, zehn Minuten und deutsche Hinweise. `language: "en"` wählt englische Hinweise. Die Spracheinstellung übersetzt keine Folieninhalte. Der Server sendet das Briefing an keinen zusätzlichen KI-Dienst.
+
+### Titel, Gestaltung und Zeitplan
+
+- `title` bleibt erforderlich. Ein optionales `takeaway` ersetzt den sichtbaren Titel durch eine Kernaussage. Bei einem allgemeinen Titel wie „Umsatz“ kann der Generator stattdessen die erste und letzte Kategorie einer einzelnen Diagrammreihe mit Werten nennen oder eine einzelne Kennzahl anzeigen. Für exakt vorgegebene Titel den Story-Modus weglassen.
+- `story_role` übernimmt bei Bedarf die Rolle aus dem Plan, etwa `evidence` oder `decision`. Im adaptiven Modus berücksichtigt die Layoutauswahl die Rolle und die letzten drei Layouts. Vorlagen, Canvas-Folien und explizite Layoutvorgaben haben Vorrang. Agenda und Abschnittstrenner erhalten ihre Rolle automatisch.
+- Eigene `notes` haben Vorrang. Fehlende Notizen ergänzt der Server mit Sprechhinweisen aus Leitfrage, Zeitbudget, Folieninhalt und Übergang. Diese können Zielgruppe und Ziel enthalten und sind für Empfänger der PPTX lesbar. Mit `story.speaker_notes: false` entfallen die automatisch ergänzten Hinweise. Bildquellen bleiben erhalten.
+- Mit `quality_check: true` zeigt `quality.story.slides` für jede Vortragsfolie die Eingabeposition, Rolle, Startzeit, Redezeit, Herkunft der Notizen und das Layout. `quality.story.warnings` meldet allgemeine, lange oder doppelte Titel, drei gleiche Layouts hintereinander, weniger als zehn Sekunden pro Folie oder Notizen mit mehr als 150 Wörtern pro Minute. Diese Hinweise ersetzen keine inhaltliche Prüfung.
+
 ## Phase 13 – Freie Foliengestaltung
 
 [Beispiel mit Prozess und Vertriebszahlen](../example/powerpoint/canvas.json)

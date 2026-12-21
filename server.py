@@ -38,6 +38,7 @@ from utils.pydantic_models_endpoints import (
 from tools.chat_context import get_chat_context
 from tools.powerpoint_tool import generate_powerpoint as _generate_powerpoint
 from utils.powerpoint_models import PowerPointLayout
+from utils.powerpoint_story import Story, plan_story
 from utils.design_library import load_powerpoint_template
 from tools.powerpoint_edit import EditPresentation, UploadId, load_upload, inspect_slides, edit_uploaded_powerpoint
 from tools.excel_tool import (generate_excel as _generate_excel, inspect_uploaded_excel,
@@ -162,6 +163,18 @@ def inspect_powerpoint_template(layout: PowerPointLayout) -> dict:
         return {"error": str(exc)}
 
 
+@mcp.tool(name="plan_powerpoint_story", title="Plan PowerPoint narrative and speaking time")
+def plan_powerpoint_story(story: Story, slide_count: Annotated[int, Field(ge=2, le=100)] = 7) -> dict:
+    """Plan a decision, pitch, briefing or training deck before generate_powerpoint.
+    Use the supplied audience and goal to write factual slide titles and speaker notes.
+    Pass story and your completed slides to generate_powerpoint. No file is created.
+    """
+    try:
+        return plan_story(story, slide_count)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
 @mcp.tool(
     name = "generate_powerpoint",
     title = "Generate PowerPoint",
@@ -183,7 +196,8 @@ def generate_powerpoint(
             OWUI_URL,
             ENABLE_CREATE_KNOWLEDGE,
             KNOWLEDGE_COLLECTION_NAME,
-            body.output_format, body.quality_check, layout=body.layout, repair_layout=body.repair_layout
+            body.output_format, body.quality_check, layout=body.layout, repair_layout=body.repair_layout,
+            story=body.story
         )
     except ValueError as exc:
         return dumps({"error": str(exc)})

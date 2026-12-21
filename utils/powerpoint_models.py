@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, FiniteFloat, PrivateAttr, model_validator
 
 from utils.pydantic_models_arguments import Image
+from utils.powerpoint_story import StoryRole
 from utils.powerpoint_design import Preset, THEMES, legible
 
 
@@ -316,6 +317,9 @@ class Slide(BaseModel, extra="forbid"):
     gallery_columns: int | None = Field(None, ge=1, le=3)
     background_image: BackgroundImage | None = None
     subtitle: str = Field("", max_length=180)
+    story_role: StoryRole | None = Field(None, description="Optional narrative role override from plan_powerpoint_story.")
+    takeaway: str | None = Field(None, min_length=1, max_length=100, pattern=r"\S",
+        description="Optional factual headline to display instead of title in story mode.")
     notes: str = Field("", max_length=5000)
     table: SlideTable | None = None
     chart: SlideChart | None = None

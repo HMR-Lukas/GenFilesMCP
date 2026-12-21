@@ -8,6 +8,7 @@ from utils.excel_layout import Anchor, CellStyle, Highlight, Section
 import re
 from utils.argument_descriptions import ARGUMENT_DESCRIPTIONS
 from utils.logger import get_logger
+from utils.powerpoint_story import Story
 from utils.powerpoint_models import PowerPointLayout, Slide
 from utils.pydantic_models_arguments import (
     Cover,
@@ -37,6 +38,7 @@ INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]
 
 
 class GeneratePowerPointRequest(OfficeOutput, extra="forbid"):
+    story: Story | None = Field(None, description="Optional narrative brief from plan_powerpoint_story. Use quality_check for pacing and review.")
     repair_layout: bool = Field(True, description="With quality_check, try a verified layout repair before upload.")
     layout: PowerPointLayout = Field(default_factory=PowerPointLayout)
     file_name: FileName

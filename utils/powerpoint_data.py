@@ -94,7 +94,7 @@ def _continuation(spec, i, count, **changes):
     return spec.model_copy(update={**changes, "title": title, "notes": spec.notes if i == 1 else ""})
 
 
-def paginate(slides, style, deck=None):
+def paginate(slides, style, deck=None, *, origins=None):
     """Plan continuations before rendering. Edit operations never change slide count."""
     result = []
     first_page = {}
@@ -129,6 +129,8 @@ def paginate(slides, style, deck=None):
                 page._agenda_offset = offset
                 offset += len(page.items)
             result.append(page)
+            if origins is not None:
+                origins.append(number)
         if len(result) > 100:
             raise ValueError("Pagination produces more than 100 slides. Split the presentation.")
     for page in result:

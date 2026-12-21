@@ -44,6 +44,8 @@ class AddSlide(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def stable_sources(self):
+        if self.content.takeaway or self.content.story_role:
+            raise ValueError("Use story_role and takeaway only for new presentations.")
         if self.content.auto_agenda or any(i.target_slide for i in self.content.items):
             raise ValueError("Linked agendas require the full slide list in generate_powerpoint.")
         for img in (self.content.image, self.content.background_image, *self.content.images, *self.content.canvas_images()):
