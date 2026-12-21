@@ -8,6 +8,8 @@ from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Pt
 
 from utils.powerpoint_design import legible
+from utils.powerpoint_models import TREE_KINDS, STAGE_KINDS
+from utils.powerpoint_infographics import draw_infographic
 
 
 def _grid(bounds, columns, rows, gap):
@@ -21,6 +23,8 @@ def _grid(bounds, columns, rows, gap):
 def add_section_content(slide, spec, regions, style, composition=None):
     x, y, w, h = regions[0]
     items, kind = spec.items, spec.kind
+    if kind in TREE_KINDS or kind in STAGE_KINDS:
+        return draw_infographic(slide, spec, regions[0], style)
     count = len(items)
     scale = min(1.15, w / Pt(700), h / Pt(350))
     if len(regions) == 2:

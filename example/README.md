@@ -26,6 +26,8 @@ Upload the [original summary](word/review/summary.docx) and try the [review prom
 
 ## Excel and PowerPoint
 
+Use the [infographic sales report](powerpoint/infographics.json) with `generate_powerpoint` to try editable organization charts, flowcharts, decision trees, sales funnels, pyramids and native charts with embedded data.
+
 The [mountain photography request](powerpoint/media.json) uses public HTTPS photos, offline SVG icons, masks, gradients and credits. It requires internet access for the photos. No provider key is needed.
 
 The [adaptive PowerPoint example](powerpoint/adaptive.json) combines KPIs with an editable chart, a single highlighted number and a three-part summary. Send it as the body of `generate_powerpoint`.

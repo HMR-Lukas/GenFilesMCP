@@ -5,7 +5,7 @@ from unicodedata import east_asian_width
 
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 from pptx.oxml.xmlchemy import OxmlElement
@@ -16,7 +16,9 @@ from utils.powerpoint_design import blend, legible
 
 KINDS = {"column": XL_CHART_TYPE.COLUMN_CLUSTERED, "bar": XL_CHART_TYPE.BAR_CLUSTERED,
          "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE,
-         "doughnut": XL_CHART_TYPE.DOUGHNUT}
+         "doughnut": XL_CHART_TYPE.DOUGHNUT, "stacked_column": XL_CHART_TYPE.COLUMN_STACKED,
+         "stacked_bar": XL_CHART_TYPE.BAR_STACKED, "area": XL_CHART_TYPE.AREA,
+         "stacked_area": XL_CHART_TYPE.AREA_STACKED, "radar": XL_CHART_TYPE.RADAR_MARKERS}
 
 
 def _display(value):
@@ -209,24 +211,38 @@ def style_chart(chart, spec, style):
             grid.width = Pt(0.65)
             grid.color.rgb = RGBColor.from_string(blend(style.background_color or "FFFFFF",
                                                          style.text_color or "102D40", .21))
-        if spec.kind in ("column", "bar"):
+        if spec.kind in ("column", "bar", "stacked_column", "stacked_bar"):
             chart.plots[0].gap_width = 60
+    if style and spec.kind in ("stacked_column", "stacked_bar"):
+        chart.plots[0].overlap = 100
     accent = style.accent_color if style else None
     palette = [accent or "087B73", "D97537", "436AAF", "905F89", "909831", "4F95B0", "B04952", "58616B"]
     if style and style.chart_colors:
         palette[:len(style.chart_colors)] = style.chart_colors
     for i, series in enumerate(chart.series):
+        points = spec.series[i].point_colors
+        if points is not None:
+            for node in series._element.xpath("./c:dPt"):
+                node.getparent().remove(node)
+            for j, override in enumerate(points):
+                if override:
+                    fill = series.points[j].format.fill
+                    fill.solid()
+                    fill.fore_color.rgb = RGBColor.from_string(override)
         if not (defaults or accent or spec.series[i].color or (style and style.chart_colors)):
             continue
         color = RGBColor.from_string(spec.series[i].color or palette[i])
         if pie:
             for j, point in enumerate(series.points):
+                if points and points[j]:
+                    continue
                 point.format.fill.solid()
                 point.format.fill.fore_color.rgb = color if j == 0 else RGBColor.from_string(palette[j])
-        elif spec.kind == "line":
+        elif spec.kind in ("line", "radar"):
             series.format.line.color.rgb = color
             series.format.line.width = Pt(3)
-            series.smooth = False
+            if spec.kind == "line":
+                series.smooth = False
             series.marker.format.fill.solid()
             series.marker.format.fill.fore_color.rgb = color
             series.marker.format.line.color.rgb = color
@@ -241,12 +257,19 @@ def style_chart(chart, spec, style):
             plot.data_labels.font.size = Pt(16)
             if defaults:
                 plot.data_labels.font.color.rgb = RGBColor.from_string(style.text_color or "102D40")
-            if pie and (defaults or accent or spec.series[0].color or (style and style.chart_colors)):
-                for point in chart.series[0].points:
-                    fill = point.format.fill.fore_color.rgb
-                    point.data_label.font.color.rgb = contrast(fill)
-                    point.data_label.font.bold = True
-                    point.data_label.font.size = Pt(16)
+            if spec.kind in ("stacked_column", "stacked_bar"):
+                plot.data_labels.position = XL_LABEL_POSITION.CENTER
+            if pie or spec.kind in ("stacked_column", "stacked_bar"):
+                for series in chart.series:
+                    for j, point in enumerate(series.points):
+                        # Read direct RGB only. A template may use an inherited theme fill.
+                        colors = series._element.xpath(
+                            f"./c:dPt[c:idx/@val='{j}']/c:spPr/a:solidFill/a:srgbClr/@val"
+                        ) or series._element.xpath("./c:spPr/a:solidFill/a:srgbClr/@val")
+                        if colors:
+                            point.data_label.font.color.rgb = contrast(RGBColor.from_string(colors[0]))
+                            point.data_label.font.bold = True
+                            point.data_label.font.size = Pt(16)
 
 
 def add_chart(slide, spec, bounds, style):

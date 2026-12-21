@@ -19,13 +19,12 @@ from utils.powerpoint_photo import focus_point
 from utils.powerpoint_models import PowerPointLayout
 from utils.powerpoint_design import read_theme
 from utils.brand import logo_png
-from utils.powerpoint_data import style_chart
+from utils.powerpoint_data import KINDS, style_chart
 from utils.powerpoint_quality import template_signature
 
 
-CHART_KINDS = {XL_CHART_TYPE.PIE: "pie", XL_CHART_TYPE.DOUGHNUT: "doughnut",
-               XL_CHART_TYPE.COLUMN_CLUSTERED: "column", XL_CHART_TYPE.BAR_CLUSTERED: "bar",
-               XL_CHART_TYPE.LINE: "line", XL_CHART_TYPE.LINE_MARKERS: "line"}
+CHART_KINDS = {value: key for key, value in KINDS.items()}
+CHART_KINDS.update({XL_CHART_TYPE.LINE: "line", XL_CHART_TYPE.RADAR: "radar"})
 
 
 def chart_info(chart):

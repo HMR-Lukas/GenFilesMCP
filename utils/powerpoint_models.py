@@ -145,11 +145,14 @@ class SlideTable(BaseModel, extra="forbid"):
 class Series(BaseModel, extra="forbid"):
     name: Label
     color: Color | None = None
+    point_colors: list[Color | None] | None = Field(None, min_length=1, max_length=20,
+        description="One color or null per category for columns, bars and pie slices.")
     values: list[FiniteFloat] = Field(min_length=1, max_length=20)
 
 
 class SlideChart(BaseModel, extra="forbid"):
-    kind: Literal["column", "bar", "line", "pie", "doughnut"] = "column"
+    kind: Literal["column", "bar", "line", "pie", "doughnut", "stacked_column", "stacked_bar",
+                  "area", "stacked_area", "radar"] = "column"
     show_values: bool | None = None
     show_legend: bool | None = None
     categories: list[Label] = Field(min_length=1, max_length=20)
@@ -159,6 +162,12 @@ class SlideChart(BaseModel, extra="forbid"):
     def check_series(self):
         if any(len(s.values) != len(self.categories) for s in self.series):
             raise ValueError("Each series must match the category count.")
+        for series in self.series:
+            if series.point_colors and (len(series.point_colors) != len(self.categories) or
+                                        self.kind in ("area", "stacked_area", "line", "radar")):
+                raise ValueError("Supply one point color or null per bar, column or slice.")
+        if self.kind == "radar" and not 3 <= len(self.categories) <= 10:
+            raise ValueError("Use 3 to 10 categories for a radar chart.")
         if self.kind in ("pie", "doughnut"):
             values = self.series[0].values
             if len(self.series) != 1 or min(values) < 0 or max(values) <= 0 or len(values) > 8:
@@ -168,7 +177,12 @@ class SlideChart(BaseModel, extra="forbid"):
         return self
 
 
+TREE_KINDS = {"org_chart", "decision_tree", "flowchart"}
+STAGE_KINDS = {"funnel", "pyramid"}
+
+
 class SlideItem(BaseModel, extra="forbid"):
+    parent: int | None = Field(None, ge=1, le=7, description="One-based earlier item in a hierarchy. Omit for root.")
     label: str = Field(min_length=1, max_length=50)
     text: str = Field("", max_length=160)
     value: str = Field("", max_length=22, description="Displayed KPI, e.g. 42%.")
@@ -176,7 +190,8 @@ class SlideItem(BaseModel, extra="forbid"):
 
 class Slide(BaseModel, extra="forbid"):
     kind: Literal["auto", "agenda", "section", "kpi", "timeline", "roadmap", "process",
-                  "comparison", "swot", "summary"] = "auto"
+                  "comparison", "swot", "summary", "org_chart", "decision_tree", "flowchart",
+                  "funnel", "pyramid"] = "auto"
     items: list[SlideItem] = Field(default_factory=list, max_length=8)
     composition: Literal[
         "auto", "hero", "centered", "divider", "statement", "editorial", "columns", "prose",
@@ -216,13 +231,35 @@ class Slide(BaseModel, extra="forbid"):
             if self.text or self.bullets or self.image or self.table or (self.chart and self.kind != "kpi") or (self.subtitle and self.kind != "section"):
                 raise ValueError("Use items for structured slides and subtitle only for section dividers.")
             low, high = {"section": (0, 0), "agenda": (2, 8), "summary": (1, 5), "comparison": (2, 2),
-                         "kpi": (1, 4), "swot": (4, 4)}.get(self.kind, (2, 6))
+                         "kpi": (1, 4), "swot": (4, 4), "org_chart": (2, 8),
+                         "decision_tree": (3, 8), "flowchart": (2, 5)}.get(self.kind, (2, 6))
             if not low <= len(self.items) <= high:
                 raise ValueError(f"{self.kind} requires {low} to {high} items.")
-            if any(bool(item.value.strip()) != (self.kind == "kpi") for item in self.items):
-                raise ValueError("Provide value for every KPI and omit it for other slide kinds.")
+            if self.kind not in STAGE_KINDS and any(bool(item.value.strip()) != (self.kind == "kpi") for item in self.items):
+                raise ValueError("Values are required for KPIs and optional for funnels and pyramids.")
+            if self.kind in TREE_KINDS - {"flowchart"}:
+                self.tree()
+            elif any(item.parent is not None for item in self.items):
+                raise ValueError("Use parent only with org_chart or decision_tree.")
         if self.subtitle and (self.text or self.bullets):
             raise ValueError("Use subtitle on a title slide or section divider.")
         if sum(bool(x) for x in (self.subtitle, self.image, self.images, self.table, self.chart)) > 1:
             raise ValueError("Use only one visual per slide, or a gallery.")
         return self
+
+    def tree(self):
+        children = [[] for _ in self.items]
+        depths = [0]
+        if self.items[0].parent is not None:
+            raise ValueError("The first item is the root and must omit parent.")
+        for i, item in enumerate(self.items[1:], 1):
+            parent = (item.parent or 1) - 1
+            if parent >= i:
+                raise ValueError("parent must reference an earlier item, starting at 1.")
+            children[parent].append(i)
+            depths.append(depths[parent]+1)
+        if max(depths) > 3 or children.count([]) > 4:
+            raise ValueError("Split trees with more than four levels or four leaves.")
+        if self.kind == "decision_tree" and any(len(c) not in (0, 2) for c in children):
+            raise ValueError("Each decision needs exactly two branches.")
+        return children, depths

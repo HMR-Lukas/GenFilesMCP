@@ -1,0 +1,291 @@
+{
+  "file_name": "Hafenkaffee_Infografiken",
+  "layout": {
+    "preset": "sustainability",
+    "footer": "Hafenkaffee    /    Beispieldaten 2026",
+    "slide_numbers": true
+  },
+  "quality_check": true,
+  "output_format": "both",
+  "slides": [
+    {
+      "title": "Hafenkaffee wächst im Fachhandel",
+      "subtitle": "Vom ersten Kontakt bis zur Nachbestellung"
+    },
+    {
+      "title": "Im Juni haben wir 340 Pakete verkauft",
+      "chart": {
+        "kind": "stacked_column",
+        "categories": [
+          "Jan",
+          "Feb",
+          "Mär",
+          "Apr",
+          "Mai",
+          "Jun"
+        ],
+        "series": [
+          {
+            "name": "Direktversand",
+            "values": [
+              120,
+              140,
+              145,
+              160,
+              185,
+              210
+            ]
+          },
+          {
+            "name": "Fachhandel",
+            "values": [
+              80,
+              90,
+              105,
+              110,
+              115,
+              130
+            ],
+            "point_colors": [
+              null,
+              null,
+              null,
+              null,
+              null,
+              "743950"
+            ]
+          }
+        ],
+        "show_values": true
+      }
+    },
+    {
+      "title": "Der Handel nahm im Juni 50 Pakete mehr ab als im Januar",
+      "chart": {
+        "kind": "area",
+        "categories": [
+          "Jan",
+          "Feb",
+          "Mär",
+          "Apr",
+          "Mai",
+          "Jun"
+        ],
+        "series": [
+          {
+            "name": "Fachhandel",
+            "values": [
+              80,
+              90,
+              105,
+              110,
+              115,
+              130
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "title": "Aus 120 Kontakten wurden 18 neue Händler",
+      "kind": "funnel",
+      "items": [
+        {
+          "label": "Kontakte",
+          "value": "120",
+          "text": "Wir haben regionale Fachgeschäfte angesprochen."
+        },
+        {
+          "label": "Gespräche",
+          "value": "72",
+          "text": "Die Händler haben uns ihren Bedarf genannt."
+        },
+        {
+          "label": "Verkostungen",
+          "value": "36",
+          "text": "Jeder zweite Gesprächspartner testete unser Sortiment."
+        },
+        {
+          "label": "Erstbestellungen",
+          "value": "18",
+          "text": "Die Hälfte der Verkostungen führte zum Abschluss."
+        }
+      ]
+    },
+    {
+      "title": "Zwei Teams betreuen die neuen Händler",
+      "kind": "org_chart",
+      "items": [
+        {
+          "label": "Vertriebsleitung",
+          "text": "Mara Klein"
+        },
+        {
+          "label": "Außendienst",
+          "text": "Jan Weber",
+          "parent": 1
+        },
+        {
+          "label": "Innendienst",
+          "text": "Lea König",
+          "parent": 1
+        },
+        {
+          "label": "Region Nord",
+          "text": "Lina Berger",
+          "parent": 2
+        },
+        {
+          "label": "Region Süd",
+          "text": "Ben Koch",
+          "parent": 2
+        },
+        {
+          "label": "Bestellservice",
+          "text": "Ali Kaya",
+          "parent": 3
+        },
+        {
+          "label": "Versand",
+          "text": "Ida Lang",
+          "parent": 3
+        }
+      ]
+    },
+    {
+      "title": "Vom Erstkontakt bis zur Lieferung",
+      "kind": "flowchart",
+      "items": [
+        {
+          "label": "Anfrage",
+          "text": "Bedarf klären"
+        },
+        {
+          "label": "Probe",
+          "text": "Sorten wählen"
+        },
+        {
+          "label": "Angebot",
+          "text": "Menge und Preis vereinbaren"
+        },
+        {
+          "label": "Lieferung",
+          "text": "Termin bestätigen"
+        }
+      ]
+    },
+    {
+      "title": "Wann lohnt sich eine zweite Verkostung?",
+      "kind": "decision_tree",
+      "items": [
+        {
+          "label": "Passt der Geschmack?",
+          "text": ""
+        },
+        {
+          "label": "Ja",
+          "text": "Angebot senden",
+          "parent": 1
+        },
+        {
+          "label": "Nein",
+          "text": "Andere Röstung gewünscht?",
+          "parent": 1
+        },
+        {
+          "label": "Ja",
+          "text": "Neue Probe anbieten",
+          "parent": 3
+        },
+        {
+          "label": "Nein",
+          "text": "Kontakt abschließen",
+          "parent": 3
+        }
+      ]
+    },
+    {
+      "title": "So bewerten Händler unsere Sorten auf einer Skala bis fünf",
+      "chart": {
+        "kind": "radar",
+        "categories": [
+          "Süße",
+          "Säure",
+          "Körper",
+          "Aroma",
+          "Nachklang"
+        ],
+        "series": [
+          {
+            "name": "El Molino",
+            "values": [
+              4,
+              2,
+              5,
+              4,
+              3
+            ]
+          },
+          {
+            "name": "Sierra Azul",
+            "values": [
+              3,
+              4,
+              3,
+              5,
+              4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "title": "In beiden Regionen bestellen Händler nach",
+      "chart": {
+        "kind": "stacked_bar",
+        "categories": [
+          "Nord",
+          "Süd"
+        ],
+        "series": [
+          {
+            "name": "Erneut bestellt",
+            "values": [
+              7,
+              5
+            ]
+          },
+          {
+            "name": "Noch offen",
+            "values": [
+              3,
+              3
+            ]
+          }
+        ],
+        "show_values": true
+      }
+    },
+    {
+      "title": "Im Juli hat die Kundenbindung Vorrang",
+      "kind": "pyramid",
+      "items": [
+        {
+          "label": "Wiederbestellungen",
+          "text": "Wir rufen die sechs Händler an, die noch nicht nachbestellt haben.",
+          "value": "1"
+        },
+        {
+          "label": "Sortimentsberatung",
+          "text": "Wir besprechen, welche Sorten sich vor Ort gut verkaufen.",
+          "value": "2"
+        },
+        {
+          "label": "Lieferfähigkeit",
+          "text": "Wir reservieren Bestand für die zwölf Händler mit Folgeaufträgen.",
+          "value": "3"
+        }
+      ]
+    }
+  ]
+}

@@ -197,7 +197,7 @@ Alle Nummern beginnen bei 1. Jeder Schritt bezieht sich auf den Zwischenstand na
 | `notes` | `slide` und `text` ersetzen die vollständigen Referentennotizen. |
 | `picture` | `slide`, `shape_id` und `image` mit `id` oder `url`. `fit: cover` erhält den Rahmen, `contain` passt das Bild vollständig ein. Bildunterschriften separat ändern. |
 | `cell` | `slide`, `shape_id`, `row`, `column`, `text`. Bei verbundenen Zellen die linke obere Zelle wählen. |
-| `chart` | `slide`, `shape_id`, `data` mit unverändertem `kind`, vollständigen `categories` und `series`. Unterstützt werden Säulen-, Balken-, Linien-, Kreis- und Ringdiagramme. |
+| `chart` | `slide`, `shape_id`, `data` mit unverändertem `kind`, vollständigen `categories` und `series`. Unterstützt werden Säulen-, Balken-, Linien-, Kreis-, Ring-, Flächen- und Netzdiagramme sowie gestapelte Flächen, Säulen und Balken. |
 
 **Wichtig bei Diagrammen** – Der Datenersatz erzeugt die eingebettete Arbeitsmappe neu. Zusätzliche Blätter, Formeln und eigene Formatierungen dieser Arbeitsmappe werden dabei nicht übernommen. Extern verknüpfte und gemeinsam genutzte Diagrammdaten sind von der Bearbeitung ausgenommen.
 
@@ -215,13 +215,44 @@ Strukturänderungen an Präsentationen mit PowerPoint-Abschnitten oder benutzerd
 
 Der bisherige Parameter `edits` kann für einzelne Textabschnitte ohne Vorschau verwendet werden. Bei abweichendem Text bricht der gesamte Auftrag ab. `edits` und `changes` schließen sich gegenseitig aus.
 
+## Infografiken und Datenvisualisierung
+
+Die [Beispielanfrage Hafenkaffee](../example/powerpoint/infographics.json) enthält zehn Folien mit fiktiven Geschäftszahlen. Verwende den JSON-Inhalt als `body` von `generate_powerpoint`.
+
+> Erstelle eine Präsentation für die Vertriebsleitung mit fiktiven Beispieldaten. Zeige den Monatsabsatz nach Vertriebskanal in einem gestapelten Säulendiagramm mit Zahlen in den Segmenten. Stelle die Schritte vom Erstkontakt zum Auftrag als Trichter dar. Ergänze ein Organigramm mit zwei Teams und einen Entscheidungsbaum zur Nachbetreuung. Verwende bearbeitbare PowerPoint-Objekte und liefere PPTX und PDF mit Qualitätsprüfung.
+
+Infografiken verwenden `kind` direkt auf der Folie und eine Liste `items`. Jeder Eintrag enthält `label` und optional `text`. Lass `composition` auf `auto`. Die Texte gehören zu bearbeitbaren Formen. Die Linien in den Hierarchien und Abläufen sind an den Knoten befestigt.
+
+| Folientyp | Aufbau |
+|---|---|
+| `org_chart` | 2 bis 8 Einträge. Der erste steht an der Spitze. `parent` verweist auf die Nummer eines früheren Eintrags, gezählt ab 1. Ohne Angabe ist der erste Eintrag übergeordnet. |
+| `decision_tree` | Jeder Entscheidung folgen genau zwei Zweige. Die Antwort steht im `label`, die Konsequenz oder nächste Frage im `text`. |
+| `flowchart` | 2 bis 5 aufeinanderfolgende Schritte mit Pfeilen von links nach rechts. |
+| `funnel`, `pyramid` | 2 bis 6 Stufen von oben nach unten. `value` ist ein kurzer Text, etwa `"72 %"`. Ohne Wert erscheint die Stufennummer. Die Breite zeigt die Reihenfolge der Stufen und ist keine Mengenskala. |
+
+Organigramme und Entscheidungsbäume erlauben bis zu vier Ebenen und vier Endpunkte. Für Entscheidungsbäume ergeben sich damit drei, fünf oder sieben Einträge. Verwende kurze Beschriftungen, besonders in schmalen Vorlagen.
+
+```json
+{
+  "title": "Ist die Bestellung vollständig?",
+  "kind": "decision_tree",
+  "items": [
+    {"label": "Alle Artikel lieferbar?"},
+    {"label": "Ja", "text": "Bestellung versenden", "parent": 1},
+    {"label": "Nein", "text": "Liefertermin klären", "parent": 1}
+  ]
+}
+```
+
 ## Editierbare Datenfolien
 
 Eine Tabelle kann beim Erstellen bis zu acht Spalten und 100 Datenzeilen enthalten. Der Generator verteilt lange Tabellen auf Folgefolien mit gleichbleibenden Spaltenbreiten und wiederholter Kopfzeile. `rows_per_slide` begrenzt die Zeilenzahl pro Folie auf 1 bis 10 (Standard 8). Beim Einfügen einer einzelnen Folie per `add` sind höchstens zehn Datenzeilen möglich.
 
 Mit `column_weights: [1, 3, 1]` und `column_alignments: ["left", "left", "right"]` erhält die Beschreibung mehr Platz und der Preis steht rechts. Beide Listen benötigen jeweils einen Wert pro Spalte. `header_color` und `stripe_color` erwarten sechs Hexadezimalstellen ohne #.
 
-Die Diagramme `column`, `bar` und `line` unterstützen bis zu fünf Datenreihen mit je einem Wert pro Kategorie. Für `pie` und `doughnut` ist eine Reihe mit bis zu acht nichtnegativen Werten und positiver Summe möglich. `show_values` steuert die Beschriftung, `show_legend` die Legende und `series[].color` die Reihenfarbe.
+Die Diagramme `column`, `bar`, `line`, `stacked_column`, `stacked_bar`, `area`, `stacked_area` und `radar` unterstützen bis zu fünf Datenreihen mit je einem Wert pro Kategorie. Für `pie` und `doughnut` ist eine Reihe mit bis zu acht nichtnegativen Werten und positiver Summe möglich. `show_values` steuert die Beschriftung, `show_legend` die Legende und `series[].color` die Reihenfarbe.
+
+Netzdiagramme (`radar`) benötigen drei bis zehn Kategorien. Für mehrere Flächenreihen eignet sich `stacked_area`. Für Balken, Säulen, Kreis- und Ringsegmente kann `series[].point_colors` einzelne Werte hervorheben. Beispiel für drei Kategorien ist `[null, "743950", null]`. Ein `null` verwendet die reguläre Farbe. Mit `edit_powerpoint` lassen sich Werte und Hervorhebungen bei gleichbleibendem Diagrammtyp ändern.
 
 ```json
 [
