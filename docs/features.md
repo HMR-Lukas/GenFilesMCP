@@ -1,25 +1,18 @@
-## Table of Contents
+# MCP tool reference
 
-- [Features](#features)
-- [Status / Compatibility](#status--compatibility)
+Enable GenFiles in Open WebUI to use these tools from chat. For direct calls, use the input schema returned by the connected server.
 
-## Features
-- **File Generation**: Creates files in multiple formats (PowerPoint, Excel, Word, Markdown) from user requests.
-- **MCP Server**: Exposes tools via the Model Context Protocol for seamless integration with LLMs.
-- **MCPO Support**: Can run behind [mcpo](https://github.com/open-webui/mcpo), using one service identity. Use HTTP with session tokens for separate accounts.
-- [Structured generation](safe-operation.md) accepts Office data or Markdown content.
-- **OWUI Integration**: Automatically uploads generated files to Open Web UI's file API (`/api/v1/files/`) and uses the knowledge APIs (`/api/v1/knowledge/search`, `/api/v1/knowledge/create`, `/api/v1/knowledge/{id}/file/add`) when knowledge persistence is enabled.
-- **Document Review**: Analyzes existing Word documents and adds structured comments for corrections, grammar suggestions, or idea enhancements.
-- **Image Embedding**: Supports embedding images from chat uploads directly into generated Word documents.
-- **Knowledge Base Integration**: Generated and reviewed documents can be stored in Open Web UI knowledge collections for later access, download, deletion, and reuse from other chats.
-- **Multi-User Support**: Designed for environments with multiple users, supporting per-user or group-oriented document access patterns depending on the selected deployment mode.
+| Task | Tools |
+| --- | --- |
+| Find uploads in a [saved chat](installation.md#chat-attachments-over-mcp) | `chat_context` |
+| Manage [designs and fonts](design-library.md) | `list_design_assets`, `save_design_asset`, `delete_design_asset` |
+| Generate [Word documents](word-layout.md) | `generate_word_structured`, `fill_word_template` |
+| Review and [edit Word files](word-versions.md) | `list_docx_elements`, `review_docx`, `edit_docx`, `compare_docx` |
+| Create and analyze [workbooks](excel.md) | `generate_excel`, `inspect_xlsx`, `analyze_xlsx` |
+| Update and compare workbooks | `edit_xlsx`, `compare_xlsx` |
+| Plan [presentations](powerpoint.md) | `plan_powerpoint_story`, `inspect_powerpoint_template`, `list_powerpoint_media` |
+| Create and edit slides | `generate_powerpoint`, `analyze_powerpoint`, `edit_powerpoint` |
+| Save Markdown | `generate_markdown` |
+| Export and [check documents](quality-checks.md) | `export_pdf`, `inspect_document` |
 
-## Status / Compatibility
-
-The [Compose installation](installation.md#installation) builds this fork from source. See the [Word guide](word-advanced.md) for template filling, native revisions and mixed page layouts, and [quality checks](quality-checks.md) for export previews.
-
-The `ENABLE_CREATE_KNOWLEDGE` variable lets deployments choose whether generated or reviewed files are automatically added to users' knowledge collections. The original behavior (downloading files from chats) remains unchanged for end users.
-
-The base knowledge collection name is controlled by `KNOWLEDGE_COLLECTION_NAME` in both `streamable-http` and `stdio` modes, and generated and reviewed files are stored in that same collection when knowledge persistence is enabled.
-
-`OWUI_API_KEY` is intended only for `stdio` deployments served through MCPO. In `stdio` through MCPO, `ENABLE_CREATE_KNOWLEDGE=true` is **mandatory** because that is the mechanism that makes generated or reviewed files available to end users through group-based knowledge sharing in Open Web UI.
+Chat attachment lookup and personal library changes require an individual Open WebUI session over Streamable HTTP. Availability depends on the configured transport.

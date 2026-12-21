@@ -231,7 +231,32 @@ def add_table(slide, spec, bounds, style, sample=None):
                         p.font.color.rgb = contrast(fill) if not i or (spec.stripe_color and not i % 2) else ink
 
 
+def normalize_chart_schema(chart):
+    """Repair python-pptx writer defaults in generated or explicitly edited charts."""
+    root = chart._chartSpace
+    nodes = root.xpath(".//c:axId[@val] | .//c:crossAx[@val]")
+    # References can precede their axis definitions. Reserve existing UInt32 IDs
+    # before allocating replacements so a mixed chart keeps distinct axes.
+    used = {int(node.get("val")) for node in nodes}
+    mapping = {}
+    candidate = 1
+    for old in sorted(used):
+        if 0 <= old <= 0xFFFFFFFF:
+            continue
+        while candidate in used:
+            candidate += 1
+        mapping[old] = candidate
+        candidate += 1
+    for node in nodes:
+        old = int(node.get("val"))
+        if old in mapping:
+            node.set("val", str(mapping[old]))
+    for smooth in root.xpath(".//c:radarChart/c:ser/c:smooth"):
+        smooth.getparent().remove(smooth)
+
+
 def style_chart(chart, spec, style):
+    normalize_chart_schema(chart)
     pie = spec.kind in ("pie", "doughnut")
     defaults = style is not None and not style.uses_template
     if style is not None:

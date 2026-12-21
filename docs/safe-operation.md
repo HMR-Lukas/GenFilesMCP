@@ -2,7 +2,7 @@
 
 ## Updating an existing installation
 
-Run `docker compose up -d --build` with the same project and Compose files as before. Keep the existing design volume. For this repository's development setup use `docker compose -f docker-compose.yml -f compose.dev.yaml up -d --build`. Refresh the MCP tool connection in Open WebUI if its tool schemas are cached.
+Follow the [installation guide](installation.md) for your deployment mode. Keep the existing design volume. For this repository's development setup use `docker compose -f docker-compose.yml -f compose.dev.yaml up -d --build`. Refresh the MCP tool connection in Open WebUI if its tool schemas are cached.
 
 Use a separate Open WebUI **Session Token** per user for streamable HTTP. Every tool call verifies the token with Open WebUI before processing. Discovery of tool names and schemas remains available without a token. File access follows the caller's Open WebUI permissions, including access to shared files. The HTTP server refuses a configured `OWUI_API_KEY`. Stdio requires a dedicated key and represents a single account without personal asset management. Keep the Docker network private. Use TLS across hosts and protect the proxy with request size and rate limits.
 

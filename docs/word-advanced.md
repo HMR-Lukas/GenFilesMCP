@@ -2,7 +2,7 @@
 
 ## Fill a DOCX
 
-Try the [sample quotation](../example/word/Angebot-Vorlage.docx). Upload it in Open WebUI or save it in the design library. Use `fill_word_template` to keep the document body, tables, headers and footers. For a new document that only borrows a design, use `generate_word_structured` with `layout.template_name`.
+Create a DOCX with placeholders such as `{{kunde}}` and `{{datum}}`. Upload it in Open WebUI or save it in the [design library](design-library.md). Use `fill_word_template` to keep the document body, tables, headers and footers. For a new document that only borrows a design, use `generate_word_structured` with `layout.template_name`.
 
 First send this tool body, substituting the actual file ID.
 
@@ -15,6 +15,7 @@ Copy the returned `source_version` into `expected_version` on the next call. For
 ```json
 {
   "template_file_id":"UPLOAD_ID",
+  "expected_version":"VERSION_FROM_INSPECTION",
   "file_name":"Angebot",
   "output_format":"both",
   "values":{

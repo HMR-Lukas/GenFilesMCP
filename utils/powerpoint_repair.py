@@ -177,6 +177,8 @@ def improved(before, after, baseline_words, trial_words):
             return False
         if any(s.startswith(("slide_", "page_limit")) for s in report["unverified"]):
             return False
+    if before.get("schema") != after.get("schema"):
+        return False
     if after.get("visual", {}).get("contrast_checked", 0) < before.get("visual", {}).get("contrast_checked", 0):
         return False
     if set(after["unverified"]) - set(before["unverified"]):

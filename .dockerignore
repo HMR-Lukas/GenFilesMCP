@@ -10,3 +10,10 @@ wheels/
 *.egg-info/
 **/*.env
 document_builder-server.py
+
+# Local documentation archives and sample files
+/docs/audits/
+/example/
+/examples/
+/img/
+/src/powerpoint_examples/

@@ -132,6 +132,9 @@ def publish_office(source, extension, filename, request, url, enable_knowledge, 
             logger.warning("Quality check failed (%s)", type(exc).__name__)
             pdf_error = "PDF conversion failed." if pdf is None else None
             results["quality"] = {"status": "unavailable", "reason": pdf_error or "PDF inspection failed."}
+    if extension == "pptx" and quality_check and results["quality"].get("status") == "unavailable":
+        from utils.powerpoint_schema import attach_schema
+        attach_schema(results["quality"], source)
     if template_check is not None and quality_check:
         report = results["quality"]
         report["template"] = template_check
@@ -222,7 +225,15 @@ def inspect_uploaded(file_id, file_name, request, url, preview_page=None, compar
             return pdf
     else:
         owner = current_owner.get() if isinstance(request.get("headers"), dict) else None
-        pdf = convert_to_pdf(source, extension, owner)
+        try:
+            pdf = convert_to_pdf(source, extension, owner)
+        except RuntimeError:
+            if extension != "pptx":
+                raise
+            from utils.powerpoint_schema import attach_schema
+            report = {"status": "unavailable", "reason": "PDF conversion failed."}
+            attach_schema(report, source)
+            return report
     report, preview = inspect_pdf(pdf, source, extension, preview_page)
     _attach_preview(report, preview, url, token, filename)
     return report

@@ -203,6 +203,9 @@ def inspect_pdf(pdf, source=None, extension=None, preview_page=None, *, page_con
                 report["rasterized_pages"] = list(range(1, end+1)) if raster_end else pages
             if blank:
                 report["warnings"].append({"code": "possibly_blank_page", "pages": blank})
+            if extension == "pptx" and source is not None:
+                from utils.powerpoint_schema import attach_schema
+                attach_schema(report, source)
             report["status"] = ("review" if report["warnings"] else
                                 "partial" if report["unverified"] else "no_issues_detected")
             return report, preview

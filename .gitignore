@@ -24,3 +24,12 @@ test_presentation.pptx
 !/designs/templates/Coffee.excel.json
 !/designs/templates/Coffee.brand.json
 /output/
+/office-validator/bin/
+/office-validator/obj/
+
+# Local documentation archives and sample files
+/docs/audits/
+/example/
+/examples/
+/img/
+/src/powerpoint_examples/

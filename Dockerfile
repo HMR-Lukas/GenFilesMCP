@@ -1,3 +1,10 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS schema
+WORKDIR /validator
+COPY office-validator/OfficeValidator.csproj ./
+RUN dotnet restore
+COPY office-validator/Program.cs ./
+RUN dotnet publish --no-restore -c Release -o /validator/out
+
 # Use Python 3.13 slim image based on Debian Bookworm as the base image
 FROM python:3.13-slim-bookworm
 
@@ -56,6 +63,13 @@ RUN groupadd -r app \
 
 # Verify native graphics dependencies before replacing the running server.
 RUN .venv/bin/python -c "import cv2, cairosvg; assert not cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml').empty()"
+
+# Only the .NET runtime and the local Open XML validator are needed at run time.
+COPY --from=schema /usr/share/dotnet/dotnet /opt/dotnet/dotnet
+COPY --from=schema /usr/share/dotnet/host /opt/dotnet/host
+COPY --from=schema /usr/share/dotnet/shared/Microsoft.NETCore.App /opt/dotnet/shared/Microsoft.NETCore.App
+COPY --from=schema /validator/out /opt/office-validator/
+RUN /opt/dotnet/dotnet --list-runtimes
 
 # Set HOME and switch to the unprivileged user for runtime
 ENV HOME=/home/app

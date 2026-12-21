@@ -240,6 +240,8 @@ def prepare_edit(source, body, request, url, *, checked=None):
         quality = review[1]
         report["layout_adjustment"] = quality.get("layout_adjustment", {"applied": False, "reason": "no_target"})
         report["remaining_warnings"] = quality["warnings"]
+        if "schema" in quality:
+            report["schema"] = quality["schema"]
         report["unverified"] = quality["unverified"]
         plan["verified_layout"] = report["layout_adjustment"]
         if checked is not None:

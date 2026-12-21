@@ -16,7 +16,7 @@ from utils.pydantic_models_endpoints import GeneratePowerPointRequest
 
 
 def example():
-    path = Path(__file__).resolve().parents[1] / "src/powerpoint_examples/phase7.json"
+    path = Path(__file__).resolve().parent / "fixtures/powerpoint-sections.json"
     return GeneratePowerPointRequest.model_validate_json(path.read_bytes())
 
 

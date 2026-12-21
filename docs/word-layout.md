@@ -1,12 +1,12 @@
 # Design Word documents
 
-Enable `generate_word_structured` and refresh the GenFiles connection in Open WebUI. Ask for the layout in ordinary language, or use the [complete example request](../example/word/word-layout.json) as the tool's `body`.
+Enable `generate_word_structured` in Open WebUI and ask for the layout in ordinary language.
 
 > Create an A4 price list for five coffees without a cover. Use the editorial preset, dark brown headings, a right-aligned price column, alternating cream rows and a numbered footer. Highlight the lowest price in bold. Give me the editable Word file and the PDF.
 
 ## Reports with editable charts
 
-New documents without a preset or design reference use `report`. The [complete coffee report](../example/word/report.json) includes a chart, a price table and a short takeaway. Pass the JSON as the body of `generate_word_structured`. Use `layout.preset="classic"` for the previous appearance.
+New documents default to the `report` preset. Choose `layout.preset="classic"` for a simpler layout.
 
 - Paragraphs support `role` values `body`, `lead`, `quote` and `note`. These create reusable Word paragraph styles. Explicit formatting has priority.
 - Tables infer widths and right-align numeric columns. Set `column_weights`, `column_alignments` or `repeat_header` to override these choices.

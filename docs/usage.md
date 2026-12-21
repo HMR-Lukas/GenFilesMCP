@@ -1,6 +1,6 @@
 # Usage examples
 
-Start with the [sample files and prompts](../example/README.md). The JSON snippets below show tool inputs for developers. Open WebUI users can try the quoted prompts directly.
+Use the quoted prompts in Open WebUI. For direct MCP calls, adapt the JSON snippets to your files.
 
 - [Create a Word document](#create-a-word-document)
 - [Edit a Word document](#edit-a-word-document)
@@ -48,10 +48,6 @@ In `generate_word_structured`, provide exactly one source per image. A URL needs
 
 For chat uploads use `{"image":{"id":"uploaded-file-id"}}`.
 
-<p align="center">
-  <img src="../img/new_docx_example.png" alt="Generating DOCX Example" />
-</p>
-
 Your assistant can generate documents with one column or two columns for academic papers.
 
 ## Edit a Word document
@@ -84,11 +80,11 @@ The editor preserves existing text runs and copies media and styles from the sou
 
 ## Review a Word document
 
-Upload the [sample summary](../example/word/review/summary.docx) and try this prompt.
+Attach the DOCX you want to review in a saved chat.
 
 > Review the attached document for grammar and clarity. Add Word comments explaining your suggestions and leave the original text intact.
 
-The assistant uses `chat_context` to locate the upload, reads paragraph and cell addresses with `list_docx_elements`, then calls `review_docx`. Compare the [annotated example](../example/word/review/summary-reviewed.docx) with the original. For changes you can accept or reject in Word, request [tracked revisions](word-advanced.md#track-text-changes).
+The assistant uses `chat_context` to locate the upload, reads paragraph and cell addresses with `list_docx_elements`, then calls `review_docx`. For changes you can accept or reject in Word, request [tracked revisions](word-advanced.md#track-text-changes).
 
 ## Create a workbook or presentation
 
