@@ -11,6 +11,7 @@ from pptx.util import Inches, Pt
 from pptx.oxml.xmlchemy import OxmlElement
 
 from utils.powerpoint_layout import split_content
+from utils.powerpoint_models import SlideItem
 from utils.powerpoint_design import blend, legible
 
 
@@ -96,7 +97,17 @@ def _continuation(spec, i, count, **changes):
 def paginate(slides, style, deck=None):
     """Plan continuations before rendering. Edit operations never change slide count."""
     result = []
-    for spec in slides:
+    first_page = {}
+    sections = [(i, s.title.strip()) for i, s in enumerate(slides, 1) if s.kind == "section"]
+    for number, spec in enumerate(slides, 1):
+        first_page[number] = len(result) + 1
+        if spec.auto_agenda:
+            if not 2 <= len(sections) <= 8 or any(not title or len(title) > 50 for _, title in sections):
+                raise ValueError("auto_agenda needs 2-8 section titles of 1-50 characters. Otherwise use manual items.")
+            items = [SlideItem(label=title, target_slide=i) for i, title in sections]
+            spec = spec.model_copy(update={"items": items, "auto_agenda": False})
+        if any(item.target_slide == number or (item.target_slide or 0) > len(slides) for item in spec.items):
+            raise ValueError(f"Slide {number}: target_slide must refer to a different input slide.")
         if style.adaptive and not style.uses_template:
             parts = split_content(spec)
         elif spec.bullets and not (spec.table or spec.chart or spec.image or style.uses_template):
@@ -111,10 +122,19 @@ def paginate(slides, style, deck=None):
                 from utils.powerpoint_samples import choose_sample
                 sample = choose_sample(deck, spec, False, style, choose_layout(deck, spec, False))
             parts = _table_parts(spec, parts, sample)
+        offset = 0
         for i, part in enumerate(parts, 1):
-            result.append(_continuation(spec, i, len(parts), **part))
+            page = _continuation(spec, i, len(parts), **part)
+            if spec.kind == "agenda":
+                page._agenda_offset = offset
+                offset += len(page.items)
+            result.append(page)
         if len(result) > 100:
             raise ValueError("Pagination produces more than 100 slides. Split the presentation.")
+    for page in result:
+        if page.kind == "agenda":
+            page.items = [item.model_copy(update={"target_slide": first_page[item.target_slide]})
+                          if item.target_slide else item for item in page.items]
     return result
 
 

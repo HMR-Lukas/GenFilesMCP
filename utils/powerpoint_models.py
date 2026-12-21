@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, FiniteFloat, model_validator
+from pydantic import BaseModel, Field, FiniteFloat, PrivateAttr, model_validator
 
 from utils.pydantic_models_arguments import Image
 from utils.powerpoint_design import Preset, THEMES, legible
@@ -184,6 +184,8 @@ STAGE_KINDS = {"funnel", "pyramid"}
 
 
 class SlideItem(BaseModel, extra="forbid"):
+    target_slide: int | None = Field(None, strict=True, ge=1, le=100,
+        description="Agenda only. Link to a one-based input slide before automatic pagination.")
     parent: int | None = Field(None, ge=1, le=7, description="One-based earlier item in a hierarchy. Omit for root.")
     label: str = Field(min_length=1, max_length=50)
     text: str = Field("", max_length=160)
@@ -194,6 +196,8 @@ class Slide(BaseModel, extra="forbid"):
     kind: Literal["auto", "agenda", "section", "kpi", "timeline", "roadmap", "process",
                   "comparison", "swot", "summary", "org_chart", "decision_tree", "flowchart",
                   "funnel", "pyramid"] = "auto"
+    _agenda_offset: int = PrivateAttr(default=0)
+    auto_agenda: bool = Field(False, description="For kind=agenda, omit items and link to 2-8 section slides by title.")
     items: list[SlideItem] = Field(default_factory=list, max_length=8)
     composition: Literal[
         "auto", "hero", "centered", "divider", "statement", "editorial", "columns", "prose",
@@ -230,13 +234,17 @@ class Slide(BaseModel, extra="forbid"):
             raise ValueError("Use gallery_columns with images and at most three rows.")
         if self.kind == "auto" and self.items:
             raise ValueError("Select a slide kind for items.")
+        if self.auto_agenda and (self.kind != "agenda" or self.items):
+            raise ValueError("Use auto_agenda only with kind=agenda and no items.")
+        if self.kind != "agenda" and any(item.target_slide for item in self.items):
+            raise ValueError("Use target_slide only on agenda items.")
         if self.kind != "auto":
             if self.text or self.bullets or self.image or self.table or (self.chart and self.kind != "kpi") or (self.subtitle and self.kind != "section"):
                 raise ValueError("Use items for structured slides and subtitle only for section dividers.")
             low, high = {"section": (0, 0), "agenda": (2, 8), "summary": (1, 5), "comparison": (2, 2),
                          "kpi": (1, 4), "swot": (4, 4), "org_chart": (2, 8),
                          "decision_tree": (3, 8), "flowchart": (2, 5)}.get(self.kind, (2, 6))
-            if not low <= len(self.items) <= high:
+            if not self.auto_agenda and not low <= len(self.items) <= high:
                 raise ValueError(f"{self.kind} requires {low} to {high} items.")
             if self.kind not in STAGE_KINDS and any(bool(item.value.strip()) != (self.kind == "kpi") for item in self.items):
                 raise ValueError("Values are required for KPIs and optional for funnels and pyramids.")

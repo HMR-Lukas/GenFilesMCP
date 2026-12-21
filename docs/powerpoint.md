@@ -114,6 +114,18 @@ Eine [Beispielanfrage mit zehn Folien](../src/powerpoint_examples/phase7.json) z
 | SWOT | `swot` | Vier Felder mit den gewünschten Beschriftungen für Stärken, Schwächen, Chancen und Risiken |
 | Management Summary | `summary` | 1 bis 5 Kernaussagen |
 
+### Klickbare Agenda
+
+> Erstelle eine Präsentation über eine Kaffeerösterei. Beginne mit einer Titelfolie und einer automatisch verlinkten Agenda. Nutze drei Abschnittstrenner für Einkauf, Röstung und Vertrieb. Ergänze jeden Abschnitt um eine Folie mit Beispieldaten. Liefere PPTX und PDF mit Qualitätsprüfung.
+
+Mit `{"kind":"agenda","title":"Überblick","auto_agenda":true}` erstellt `generate_powerpoint` die Einträge aus allen 2 bis 8 Abschnittsfolien (`kind: "section"`) in ihrer Reihenfolge. Die Abschnittstitel dürfen höchstens 50 Zeichen lang sein. Lass `items` in diesem Modus weg.
+
+Für eigene Beschriftungen verwende stattdessen `items`. Mit `{"label":"Absatz","target_slide":4}` springt der Eintrag zur vierten Folie der **Eingabeliste**. Automatisch erzeugte Folgefolien zählen dabei nicht mit. Bei aufgeteilten Inhalten führt der Link zur ersten Seite. Einträge ohne Ziel bleiben einfacher Text.
+
+In der PowerPoint-Bildschirmpräsentation sind Nummer, Titel und Beschreibung anklickbar. Die Verweise bleiben beim Verschieben der Zielfolie erhalten. Zum Löschen einer verlinkten Folie muss zuerst der Verweis entfernt werden. Neue verlinkte Agenden sind nur bei der Erstellung verfügbar.
+
+[Beispiel mit drei Abschnitten](../example/powerpoint/agenda.json)
+
 ### Gestaltung aus einer Beispielpräsentation übernehmen
 
 > Prüfe die angehängte Präsentation mit inspect_powerpoint_template. Erstelle im selben Erscheinungsbild einen neuen Bericht mit vier Folien zum Vertrieb im Juli. Verwende neue Beispieldaten, eine Titelfolie, eine Kernaussage, ein Säulendiagramm und eine Tabelle. Übernimm die Platzierung, Farben, Schriften und das Logo der Musterfolien. Verwende als Fußzeile „Vertrieb im Juli“. Gib PPTX und PDF aus und prüfe das Ergebnis.

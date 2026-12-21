@@ -20,7 +20,7 @@ def _grid(bounds, columns, rows, gap):
         yield x + i % columns * (width + gap), y + i // columns * (height + gap), width, height
 
 
-def add_section_content(slide, spec, regions, style, composition=None):
+def add_section_content(slide, spec, regions, style, composition=None, *, links=None):
     x, y, w, h = regions[0]
     items, kind = spec.items, spec.kind
     if kind in TREE_KINDS or kind in STAGE_KINDS:
@@ -51,11 +51,15 @@ def add_section_content(slide, spec, regions, style, composition=None):
         obj.line.fill.background()
         obj.shadow.inherit = False
 
+    target = None
+
     def text(value, left, top, width, height, size, *, bold=False, accent=False, center=False,
              anchor=MSO_ANCHOR.MIDDLE):
         if not value:
             return
         box = slide.shapes.add_textbox(round(left), round(top), round(width), round(height))
+        if target and links is not None:
+            links.append((box, target))
         frame = box.text_frame
         frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
         frame.word_wrap = True
@@ -99,9 +103,10 @@ def add_section_content(slide, spec, regions, style, composition=None):
         rows = ceil(count/2) if composition == "index" else count
         cells = _grid(regions[0], 2 if composition == "index" else 1, rows, gap)
         for i, (item, (left, top, width, row)) in enumerate(zip(items, cells)):
+            target = item.target_slide
             number = composition != "before_after"
             if number:
-                text(f"{i+1:02}", left, top, width*.12, row, 23, bold=True, accent=True)
+                text(f"{spec._agenda_offset+i+1:02}", left, top, width*.12, row, 23, bold=True, accent=True)
             start = left + (width*.14 if number else 0)
             if composition == "index":
                 text(item.label, start, top, width*.85, row*(.42 if item.text else 1), 19, bold=True)
@@ -132,8 +137,9 @@ def add_section_content(slide, spec, regions, style, composition=None):
         row = min(h // count, round(Pt(100) * scale))
         for i, item in enumerate(items):
             top = y + row * i
+            target = item.target_slide
             if kind == "agenda":
-                text(f"{i+1:02}", x, top, w * .09, row, 23, bold=True, accent=True)
+                text(f"{spec._agenda_offset+i+1:02}", x, top, w * .09, row, 23, bold=True, accent=True)
             else:
                 mark(x, top + row * .18, gap * .3, row * .64)
             start = x + w * (.10 if kind == "agenda" else .04)

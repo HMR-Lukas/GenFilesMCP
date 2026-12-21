@@ -380,6 +380,8 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
     dimensions = deck.slide_width, deck.slide_height
     expected = []
     previous = None
+    links = []
+    start_index = len(deck.slides)
     for number, spec in enumerate(slides, len(deck.slides) + 1):
         layout = None
         if style.uses_template or not style.adaptive:
@@ -439,7 +441,7 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
                     "text_color": style.text_color or body_hint.get("color"),
                     "accent_color": style.accent_color or title_hint.get("color"),
                     "background_color": style.background_color or sample.colors.get("background")})
-            add_section_content(slide, spec, regions, section_style, layout.name if layout else None)
+            add_section_content(slide, spec, regions, section_style, layout.name if layout else None, links=links)
             if expected:
                 expected[-1].regions = regions
                 expected[-1].content_ids = {s.shape_id for i, s in enumerate(slide.shapes) if i >= start}
@@ -519,6 +521,9 @@ def append_slides(deck, slides, style, request, url, quality_check=False, brand_
         except (ValueError, OSError, SyntaxError) as error:
             reason = str(error) if isinstance(error, ValueError) else "Invalid image data."
             raise ValueError(f"Slide {number} image ({role}): {reason}") from None
+    # Resolve forward references only after all destination slides exist.
+    for shape, target in links:
+        shape.click_action.target_slide = deck.slides[start_index + target - 1]
     if style.image_credits and sources:
         entries = [f"{', '.join(map(str, pages))}   {credit}" for credit, pages in sources.items()]
         extra = []

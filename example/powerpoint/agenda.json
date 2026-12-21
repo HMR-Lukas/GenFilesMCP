@@ -1,0 +1,94 @@
+{
+  "file_name": "Hafenkaffee_Agenda",
+  "output_format": "both",
+  "quality_check": true,
+  "layout": {
+    "preset": "luxury",
+    "footer": "Hafenkaffee   /   Juli 2026   ·   Beispieldaten",
+    "slide_numbers": true
+  },
+  "slides": [
+    {
+      "title": "Hafenkaffee im Juli",
+      "subtitle": "Vom Einkauf bis zum Versand"
+    },
+    {
+      "kind": "agenda",
+      "title": "Überblick",
+      "auto_agenda": true
+    },
+    {
+      "kind": "section",
+      "title": "Einkauf",
+      "subtitle": "01   /   Rohkaffee"
+    },
+    {
+      "kind": "kpi",
+      "title": "Die Hälfte des Rohkaffees kommt aus Peru",
+      "items": [
+        {
+          "value": "300 kg",
+          "label": "Peru"
+        },
+        {
+          "value": "180 kg",
+          "label": "Kolumbien"
+        },
+        {
+          "value": "120 kg",
+          "label": "Äthiopien"
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "title": "Röstung",
+      "subtitle": "02   /   Qualität"
+    },
+    {
+      "kind": "process",
+      "title": "So prüfen wir jede Charge",
+      "items": [
+        {
+          "label": "Rösten",
+          "text": "Temperatur und Zeit protokollieren"
+        },
+        {
+          "label": "Verkosten",
+          "text": "Mit der Referenzprobe vergleichen"
+        },
+        {
+          "label": "Freigeben",
+          "text": "Ergebnis und Chargennummer erfassen"
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "title": "Vertrieb",
+      "subtitle": "03   /   Direktversand"
+    },
+    {
+      "title": "Der Absatz steigt um 20 Prozent",
+      "chart": {
+        "kind": "column",
+        "categories": [
+          "Mai",
+          "Juni",
+          "Juli"
+        ],
+        "series": [
+          {
+            "name": "Pakete",
+            "values": [
+              185,
+              210,
+              252
+            ]
+          }
+        ],
+        "show_values": true
+      }
+    }
+  ]
+}
